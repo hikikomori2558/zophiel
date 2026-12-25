@@ -1,0 +1,28 @@
+# Пример: воркер с тяжёлыми снимками экрана и артефактами. Рабочее пространство
+# задачи ограничено, а артефакты я сохраняю устойчиво через PVC или backend S3.
+workerPools:
+  - name: gowitness
+    parserType: gowitness_capture
+    executionClass: heavy
+    image:
+      repository: scraper-orchestration-gowitness
+      tag: pinned
+    proxy:
+      mode: http
+      injectStandardEnv: false
+    concurrency: 1
+    taskTimeoutSeconds: 600
+    pendingReclaimMinIdleMs: 900000
+    taskLeaseRenewIntervalSeconds: 30
+    artifactPersistentVolumeClaim: scraper-heavy-artifacts
+    workspace:
+      tmp:
+        sizeLimit: 2Gi
+      output:
+        sizeLimit: 6Gi
+    replicas: 1
+    autoscaling:
+      enabled: true
+      minReplicas: 0
+      maxReplicas: 5
+      pendingEntriesCount: "2"

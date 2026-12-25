@@ -1,0 +1,46 @@
+# Пул camoufox-fetch контейнеров. N реплик, каждой свой FINGERPRINT_SEED
+# (ротирует менеджер scripts/camoufox_pool.py) и свой порт.
+# Менеджер же собирает телеметрию и решает, кого рестартовать/заменять.
+
+services:
+  camoufox-1:
+    build:
+      context: ..
+      dockerfile: docker/camoufox-fetch.Dockerfile
+      network: host
+    image: zophiel/camoufox-fetch:latest
+    container_name: zc-camoufox-1
+    environment:
+      - FINGERPRINT_SEED=${ZC_SEED_1:-seed-a}
+      - PORT=64501
+    network_mode: host   # хост харденинг+tailscale ломают egress моста; host-net надёжнее
+    restart: unless-stopped
+    mem_limit: 1g
+    shm_size: 256m
+
+  camoufox-2:
+    image: zophiel/camoufox-fetch:latest
+    container_name: zc-camoufox-2
+    environment:
+      - FINGERPRINT_SEED=${ZC_SEED_2:-seed-b}
+      - PORT=64502
+    network_mode: host
+    restart: unless-stopped
+    mem_limit: 1g
+    shm_size: 256m
+
+  boterdrop:
+    build:
+      context: ..
+      dockerfile: docker/boterdrop.Dockerfile
+      network: host
+    image: zophiel/boterdrop:latest
+    container_name: zc-boterdrop
+    volumes:
+      - ./boterdrop.config.json:/app/config.json:ro
+      - ./boterdrop_launch.py:/app/launch.py:ro
+    command: ["python", "/app/launch.py"]
+    network_mode: host
+    restart: unless-stopped
+    mem_limit: 1536m
+    shm_size: 256m

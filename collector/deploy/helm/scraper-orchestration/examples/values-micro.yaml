@@ -1,0 +1,18 @@
+# Пример: короткий и ограниченный OSINT-поиск. HTTP-прокси включается явно;
+# я передаю только TOOL_HTTP_PROXY_URL, а унаследованный HTTP_PROXY намеренно выключен.
+workerPools:
+  - name: holehe
+    parserType: holehe_email_lookup
+    executionClass: micro
+    image:
+      repository: scraper-orchestration-holehe
+      tag: pinned
+    proxy:
+      mode: http
+      injectStandardEnv: false
+    replicas: 1
+    autoscaling:
+      enabled: true
+      minReplicas: 0
+      maxReplicas: 10
+      pendingEntriesCount: "10"

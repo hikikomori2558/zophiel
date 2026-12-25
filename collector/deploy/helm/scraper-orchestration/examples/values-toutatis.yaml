@@ -1,0 +1,25 @@
+# Пример: материал сессии — только проецируемый файл, никогда не строка values и не argv.
+# Ссылочный Secret должен содержать ключ sessionid.
+workerPools:
+  - name: toutatis
+    parserType: toutatis_instagram_lookup
+    executionClass: micro
+    image:
+      repository: scraper-orchestration-toutatis
+      tag: pinned
+    proxy:
+      mode: http
+      injectStandardEnv: false
+    secretFiles:
+      - secretName: toutatis-session
+        key: sessionid
+        fileName: sessionid
+        mountPath: /run/secrets/toutatis
+        envName: TOUTATIS_SESSION_FILE
+    concurrency: 1
+    taskTimeoutSeconds: 120
+    pendingReclaimMinIdleMs: 180000
+    taskLeaseRenewIntervalSeconds: 30
+    replicas: 1
+    autoscaling:
+      enabled: false

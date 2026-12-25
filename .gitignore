@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Секреты и окружение (никогда не коммитить)
+.env
+.env.*
+!.env.example
+.secrets/
+*.pem
+*.key
+
+# Данные и артефакты (собираются конвейером, в git не входят)
+data/
+incidents/
+outbox/
+*.db
+*.db-wal
+*.db-shm
+
+# Веса моделей (обучаются scripts/, реестр — models/registry.json)
+*.pth
+*.pt
+*.onnx
+*.joblib
+*.pkl
+*.bin
+models/bge-*/
+
+# Прочее
+.DS_Store
+.mimosa/
+*.code-workspace
+*.zip
+*.log
+node_modules/

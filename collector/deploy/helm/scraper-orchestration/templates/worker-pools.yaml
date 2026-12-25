@@ -1,0 +1,488 @@
+{{- include "scraper.validateBaseSecurity" . }}
+{{- include "scraper.validateRuntimeDefaults" . }}
+{{- range .Values.workerPools }}
+{{- $root := $ }}
+{{- $pool := . }}
+{{- $className := default "micro" $pool.executionClass }}
+{{- $class := index $root.Values.executionClasses $className }}
+{{- if not $class }}
+{{- fail (printf "worker pool %q selects unknown executionClass %q" $pool.name $className) }}
+{{- end }}
+{{- $rawPrivileged := eq $className "raw-privileged" }}
+{{- if and $rawPrivileged (not (eq (default false $pool.rawPrivilegeAcknowledged) true)) }}
+{{- fail (printf "worker pool %q must set rawPrivilegeAcknowledged=true" $pool.name) }}
+{{- end }}
+{{- if and (not $rawPrivileged) (eq (default false $pool.hostNetwork) true) }}
+{{- fail (printf "worker pool %q cannot enable hostNetwork outside raw-privileged" $pool.name) }}
+{{- end }}
+
+{{- $workspace := deepCopy $class.workspace }}
+{{- with $pool.workspace }}
+{{- $workspace = mergeOverwrite $workspace . }}
+{{- end }}
+{{- $resources := deepCopy $class.resources }}
+{{- if not (hasKey $pool "executionClass") }}
+{{- $resources = mergeOverwrite $resources $root.Values.workerDefaults.resources }}
+{{- end }}
+{{- with $pool.resources }}
+{{- $resources = mergeOverwrite $resources . }}
+{{- end }}
+{{- $podSecurityContext := deepCopy $root.Values.podSecurityContext }}
+{{- $podSecurityContext = mergeOverwrite $podSecurityContext $class.podSecurityContext }}
+{{- $containerSecurityContext := deepCopy $root.Values.containerSecurityContext }}
+{{- $containerSecurityContext = mergeOverwrite $containerSecurityContext $class.containerSecurityContext }}
+
+{{- if not (eq (get $containerSecurityContext "readOnlyRootFilesystem") true) }}
+{{- fail (printf "worker pool %q must use readOnlyRootFilesystem=true" $pool.name) }}
+{{- end }}
+{{- if not (eq (get $containerSecurityContext "allowPrivilegeEscalation") false) }}
+{{- fail (printf "worker pool %q must use allowPrivilegeEscalation=false" $pool.name) }}
+{{- end }}
+{{- if not (eq (get $containerSecurityContext "privileged") false) }}
+{{- fail (printf "worker pool %q cannot set privileged=true" $pool.name) }}
+{{- end }}
+{{- $addedCapabilities := dig "capabilities" "add" (list) $containerSecurityContext }}
+{{- $droppedCapabilities := dig "capabilities" "drop" (list) $containerSecurityContext }}
+{{- if not (has "ALL" $droppedCapabilities) }}
+{{- fail (printf "worker pool %q must drop ALL Linux capabilities" $pool.name) }}
+{{- end }}
+{{- if not $rawPrivileged }}
+{{- if gt (len $addedCapabilities) 0 }}
+{{- fail (printf "worker pool %q cannot add Linux capabilities outside raw-privileged" $pool.name) }}
+{{- end }}
+{{- if not (eq (get $containerSecurityContext "runAsNonRoot") true) }}
+{{- fail (printf "worker pool %q must run as non-root" $pool.name) }}
+{{- end }}
+{{- else }}
+{{- if not (eq (get $containerSecurityContext "runAsNonRoot") false) }}
+{{- fail (printf "worker pool %q raw-privileged class must set runAsNonRoot=false" $pool.name) }}
+{{- end }}
+{{- if ne (int (get $containerSecurityContext "runAsUser")) 0 }}
+{{- fail (printf "worker pool %q raw-privileged class must use runAsUser=0" $pool.name) }}
+{{- end }}
+{{- range $capability := $addedCapabilities }}
+{{- if and (ne $capability "NET_RAW") (ne $capability "NET_ADMIN") }}
+{{- fail (printf "worker pool %q requests unsupported capability %q" $pool.name $capability) }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{- $proxy := default (dict) $pool.proxy }}
+{{- $proxyMode := default "none" $proxy.mode }}
+{{- if not (has $proxyMode (list "none" "http" "socks")) }}
+{{- fail (printf "worker pool %q has unsupported proxy.mode %q" $pool.name $proxyMode) }}
+{{- end }}
+{{- $proxyURL := default "" $proxy.url }}
+{{- if and (eq $proxyMode "http") (not $proxyURL) }}
+{{- $proxyURL = $root.Values.proxy.browserUrl }}
+{{- end }}
+{{- if and (eq $proxyMode "socks") (not $proxyURL) }}
+{{- fail (printf "worker pool %q must set proxy.url for socks mode" $pool.name) }}
+{{- end }}
+{{- $injectStandardProxyEnv := false }}
+{{- if hasKey $proxy "injectStandardEnv" }}
+{{- $injectStandardProxyEnv = $proxy.injectStandardEnv }}
+{{- end }}
+{{- $requireProxyReady := false }}
+{{- if eq $proxyMode "http" }}
+{{- $requireProxyReady = $root.Values.workerDefaults.requireProxyReady }}
+{{- end }}
+{{- if hasKey $proxy "requireReady" }}
+{{- $requireProxyReady = $proxy.requireReady }}
+{{- end }}
+
+{{- $imageRepository := $root.Values.image.repository }}
+{{- $imageTag := $root.Values.image.tag }}
+{{- $imageDigest := "" }}
+{{- $imagePullPolicy := $root.Values.image.pullPolicy }}
+{{- with $pool.image }}
+{{- $imageRepository = default $imageRepository .repository }}
+{{- $imageTag = default $imageTag .tag }}
+{{- $imageDigest = default "" .digest }}
+{{- $imagePullPolicy = default $imagePullPolicy .pullPolicy }}
+{{- end }}
+{{- $imageReference := printf "%s:%s" $imageRepository $imageTag }}
+{{- if $imageDigest }}
+{{- $imageReference = printf "%s@%s" $imageRepository $imageDigest }}
+{{- end }}
+{{- $replicas := default 1 $root.Values.workerDefaults.replicas }}
+{{- if hasKey $pool "replicas" }}
+{{- $replicas = $pool.replicas }}
+{{- end }}
+{{- $concurrency := $root.Values.workerDefaults.concurrency }}
+{{- $taskTimeoutSeconds := $root.Values.workerDefaults.taskTimeoutSeconds }}
+{{- $pendingReclaimMinIdleMs := $root.Values.workerDefaults.pendingReclaimMinIdleMs }}
+{{- $taskLeaseRenewIntervalSeconds := $root.Values.workerDefaults.taskLeaseRenewIntervalSeconds }}
+{{- if hasKey $pool "concurrency" }}
+{{- $concurrency = $pool.concurrency }}
+{{- end }}
+{{- if hasKey $pool "taskTimeoutSeconds" }}
+{{- $taskTimeoutSeconds = $pool.taskTimeoutSeconds }}
+{{- end }}
+{{- if hasKey $pool "pendingReclaimMinIdleMs" }}
+{{- $pendingReclaimMinIdleMs = $pool.pendingReclaimMinIdleMs }}
+{{- end }}
+{{- if hasKey $pool "taskLeaseRenewIntervalSeconds" }}
+{{- $taskLeaseRenewIntervalSeconds = $pool.taskLeaseRenewIntervalSeconds }}
+{{- end }}
+{{- if ge (float64 $taskLeaseRenewIntervalSeconds) (float64 $taskTimeoutSeconds) }}
+{{- fail (printf "worker pool %q task lease renew interval must be lower than task timeout" $pool.name) }}
+{{- end }}
+{{- if ge (mulf (float64 $taskTimeoutSeconds) 1000.0) (float64 $pendingReclaimMinIdleMs) }}
+{{- fail (printf "worker pool %q task timeout must be lower than pending reclaim idle time" $pool.name) }}
+{{- end }}
+{{- $automountToken := false }}
+{{- if hasKey $pool "automountServiceAccountToken" }}
+{{- $automountToken = $pool.automountServiceAccountToken }}
+{{- end }}
+{{- if and $automountToken (not $pool.serviceAccountName) }}
+{{- fail (printf "worker pool %q must set serviceAccountName when automountServiceAccountToken=true" $pool.name) }}
+{{- end }}
+{{- /* Явные env перекрывают envFrom; этот список держу синхронным с configmap.yaml. */}}
+{{- $reservedSecretEnv := list
+  "REDIS_URL" "REDIS_ADDRESS" "REDIS_TASK_STREAM" "REDIS_OUTPUT_QUEUE"
+  "REDIS_OUTPUT_MODE" "REDIS_DLQ_STREAM" "REDIS_FAILED_STREAM"
+  "REDIS_MALFORMED_STREAM" "REDIS_AUDIT_STREAM" "REDIS_FRONTIER_ZSET"
+  "REDIS_EXPIRED_STREAM" "REDIS_RETRY_ZSET" "REDIS_PROXY_FEEDBACK_STREAM"
+  "REDIS_ACCESS_CHALLENGE_STREAM" "REDIS_ACCESS_CHALLENGE_MAXLEN"
+  "REDIS_STREAM_MAXLEN" "REDIS_CONSUMER_GROUP"
+  "PROXY_CORE_URL" "PROXY_CORE_MANAGEMENT_URL" "PROXY_CORE_MANAGEMENT_TOKEN" "MIN_PROXY_ACTIVE"
+  "MIN_PROXY_CONNECT_CAPABLE" "MIN_PROXY_SUCCESS_RATE"
+  "MAX_PROXY_CONSECUTIVE_FAILURES"
+  "TASK_MAX_ATTEMPTS" "TASK_DEDUPE_TTL_SECONDS" "RESULT_DEDUPE_TTL_SECONDS"
+  "TASK_RETRY_BASE_DELAY_SECONDS" "TASK_RETRY_MAX_DELAY_SECONDS"
+  "TASK_RETRY_JITTER"
+  "ACCESS_CHALLENGE_TTL_SECONDS" "REGIONAL_SOURCE_CATALOG_DIR"
+  "APPROVAL_SIGNING_KEY" "APPROVAL_REQUEST_TTL_SECONDS"
+  "APPROVAL_LEASE_MAX_TTL_SECONDS"
+  "WORKER_CONCURRENCY" "WORKER_TASK_TIMEOUT_SECONDS"
+  "WORKER_PENDING_RECLAIM_MIN_IDLE_MS" "WORKER_PENDING_RECLAIM_COUNT"
+  "WORKER_TASK_LEASE_RENEW_INTERVAL_SECONDS" "WORKER_HEALTH_SERVER_ENABLED"
+  "WORKER_HEALTH_HOST" "WORKER_HEALTH_PORT" "WORKER_POISON_PILL_THRESHOLD"
+  "WORKER_REQUIRE_PROXY_READY" "WORKER_PROXY_CHECK_INTERVAL_SECONDS"
+  "DOMAIN_CIRCUIT_BREAKER_ENABLED" "DOMAIN_FAILURE_THRESHOLD"
+  "DOMAIN_COOLDOWN_SECONDS"
+  "ARTIFACT_CAPTURE_ENABLED" "ARTIFACT_STORE_BACKEND" "ARTIFACT_STORE_PATH"
+  "ARTIFACT_MAX_BYTES_PER_FILE" "ARTIFACT_S3_BUCKET"
+  "ARTIFACT_S3_ENDPOINT_URL" "ARTIFACT_S3_REGION" "ARTIFACT_S3_PREFIX"
+  "ARTIFACT_S3_SERVER_SIDE_ENCRYPTION" "ARTIFACT_S3_SSE_KMS_KEY_ID"
+  "ADMISSION_ENABLED" "ADMISSION_MAX_TASK_STREAM_LENGTH"
+  "ADMISSION_MAX_TASKS_PER_DOMAIN" "SCHEDULER_ENABLED"
+  "SCHEDULER_POLL_INTERVAL_SECONDS" "SCHEDULER_BATCH_SIZE"
+  "OTEL_ENABLED" "OTEL_SERVICE_NAME" "OTEL_EXPORTER_OTLP_ENDPOINT"
+  "API_HOST" "API_PORT" "PARSER_TYPE"
+  "TOOL_HTTP_PROXY_URL" "TOOL_SOCKS_PROXY_URL"
+  "TOOL_ADDITIONAL_ALLOWED_PROXY_URLS" "TOOL_IMAGE_DIGEST"
+  "HTTP_PROXY" "HTTPS_PROXY" "ALL_PROXY" "NO_PROXY"
+  "PATH" "PYTHONPATH" "PYTHONHOME" "PYTHONDONTWRITEBYTECODE"
+  "LD_PRELOAD" "LD_LIBRARY_PATH" "HOME" "TMPDIR"
+  "TOOL_OUTPUT_DIR" "TOOL_STATE_DIR"
+}}
+{{- $secretEnvNames := dict }}
+{{- range $secretEnv := default (list) $pool.secretEnv }}
+{{- if has $secretEnv.name $reservedSecretEnv }}
+{{- fail (printf "worker pool %q secretEnv cannot override reserved variable %q" $pool.name $secretEnv.name) }}
+{{- end }}
+{{- if hasKey $secretEnvNames $secretEnv.name }}
+{{- fail (printf "worker pool %q declares duplicate secretEnv variable %q" $pool.name $secretEnv.name) }}
+{{- end }}
+{{- $_ := set $secretEnvNames $secretEnv.name true }}
+{{- end }}
+{{- $secretMountPaths := dict }}
+{{- range $secretFile := default (list) $pool.secretFiles }}
+{{- if hasKey $secretMountPaths $secretFile.mountPath }}
+{{- fail (printf "worker pool %q declares duplicate secret mount path %q" $pool.name $secretFile.mountPath) }}
+{{- end }}
+{{- $_ := set $secretMountPaths $secretFile.mountPath true }}
+{{- with $secretFile.envName }}
+{{- if has . $reservedSecretEnv }}
+{{- fail (printf "worker pool %q secret file cannot override reserved variable %q" $pool.name .) }}
+{{- end }}
+{{- if hasKey $secretEnvNames . }}
+{{- fail (printf "worker pool %q declares duplicate secret environment variable %q" $pool.name .) }}
+{{- end }}
+{{- $_ := set $secretEnvNames . true }}
+{{- end }}
+{{- end }}
+{{- $autoscalingPollingInterval := 15 }}
+{{- $autoscalingCooldownPeriod := 180 }}
+{{- $autoscalingMinReplicas := 1 }}
+{{- $autoscalingMaxReplicas := 25 }}
+{{- $autoscalingPendingEntriesCount := "10" }}
+{{- with $pool.autoscaling }}
+{{- if hasKey . "pollingInterval" }}
+{{- $autoscalingPollingInterval = .pollingInterval }}
+{{- end }}
+{{- if hasKey . "cooldownPeriod" }}
+{{- $autoscalingCooldownPeriod = .cooldownPeriod }}
+{{- end }}
+{{- if hasKey . "minReplicas" }}
+{{- $autoscalingMinReplicas = .minReplicas }}
+{{- end }}
+{{- if hasKey . "maxReplicas" }}
+{{- $autoscalingMaxReplicas = .maxReplicas }}
+{{- end }}
+{{- if hasKey . "pendingEntriesCount" }}
+{{- $autoscalingPendingEntriesCount = .pendingEntriesCount }}
+{{- end }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "scraper.fullname" $root }}-worker-{{ $pool.name }}
+  labels:
+    {{- include "scraper.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: worker
+    scraper.io/parser-type: {{ $pool.parserType | quote }}
+    scraper.io/execution-class: {{ $className | quote }}
+spec:
+  replicas: {{ $replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $root.Release.Name }}
+      app.kubernetes.io/component: worker
+      scraper.io/parser-type: {{ $pool.parserType | quote }}
+  template:
+    metadata:
+      labels:
+        {{- include "scraper.labels" $root | nindent 8 }}
+        app.kubernetes.io/component: worker
+        scraper.io/parser-type: {{ $pool.parserType | quote }}
+        scraper.io/execution-class: {{ $className | quote }}
+    spec:
+      automountServiceAccountToken: {{ $automountToken }}
+      {{- with $pool.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
+      {{- if eq (default false $pool.hostNetwork) true }}
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      {{- end }}
+      securityContext:
+        {{- toYaml $podSecurityContext | nindent 8 }}
+      {{- with $pool.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $pool.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: worker
+          image: {{ $imageReference | quote }}
+          imagePullPolicy: {{ $imagePullPolicy }}
+          command: ["python", "-m", "scraper_orchestration.run_worker"]
+          env:
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $root.Values.redis.urlSecretName }}
+                  key: {{ $root.Values.redis.urlSecretKey }}
+            - name: APPROVAL_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $root.Values.approval.signingSecretName }}
+                  key: {{ $root.Values.approval.signingSecretKey }}
+            - name: PARSER_TYPE
+              value: {{ $pool.parserType | quote }}
+            - name: WORKER_REQUIRE_PROXY_READY
+              value: {{ $requireProxyReady | quote }}
+            - name: WORKER_CONCURRENCY
+              value: {{ $concurrency | quote }}
+            - name: WORKER_TASK_TIMEOUT_SECONDS
+              value: {{ $taskTimeoutSeconds | quote }}
+            - name: WORKER_PENDING_RECLAIM_MIN_IDLE_MS
+              value: {{ $pendingReclaimMinIdleMs | quote }}
+            - name: WORKER_TASK_LEASE_RENEW_INTERVAL_SECONDS
+              value: {{ $taskLeaseRenewIntervalSeconds | quote }}
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: TMPDIR
+              value: /tmp
+            - name: HOME
+              value: {{ $root.Values.workerDefaults.statePath | quote }}
+            - name: TOOL_OUTPUT_DIR
+              value: {{ $root.Values.workerDefaults.outputPath | quote }}
+            - name: TOOL_STATE_DIR
+              value: {{ $root.Values.workerDefaults.statePath | quote }}
+            {{- if $imageDigest }}
+            - name: TOOL_IMAGE_DIGEST
+              value: {{ $imageDigest | quote }}
+            {{- end }}
+            {{- range $secretEnv := default (list) $pool.secretEnv }}
+            - name: {{ $secretEnv.name | quote }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secretEnv.secretName | quote }}
+                  key: {{ $secretEnv.key | quote }}
+                  optional: {{ default false $secretEnv.optional }}
+            {{- end }}
+            {{- range $secretFile := default (list) $pool.secretFiles }}
+            {{- with $secretFile.envName }}
+            - name: {{ . | quote }}
+              value: {{ printf "%s/%s" $secretFile.mountPath $secretFile.fileName | quote }}
+            {{- end }}
+            {{- end }}
+            {{- if eq $proxyMode "http" }}
+            {{- if $root.Values.proxy.auth.enabled }}
+            - name: PROXY_CORE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $root.Values.proxy.auth.secretName | quote }}
+                  key: {{ $root.Values.proxy.auth.proxyUrlKey | quote }}
+            - name: PROXY_CORE_MANAGEMENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $root.Values.proxy.auth.secretName | quote }}
+                  key: {{ $root.Values.proxy.auth.managementTokenKey | quote }}
+            {{- end }}
+            - name: TOOL_HTTP_PROXY_URL
+              {{- if $root.Values.proxy.auth.enabled }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $root.Values.proxy.auth.secretName | quote }}
+                  key: {{ $root.Values.proxy.auth.proxyUrlKey | quote }}
+              {{- else }}
+              value: {{ $proxyURL | quote }}
+              {{- end }}
+            {{- if $injectStandardProxyEnv }}
+            - name: HTTP_PROXY
+              value: {{ $proxyURL | quote }}
+            - name: HTTPS_PROXY
+              value: {{ $proxyURL | quote }}
+            - name: NO_PROXY
+              value: {{ default $root.Values.proxy.noProxy $proxy.noProxy | quote }}
+            {{- end }}
+            {{- else if eq $proxyMode "socks" }}
+            - name: TOOL_SOCKS_PROXY_URL
+              value: {{ $proxyURL | quote }}
+            {{- if $injectStandardProxyEnv }}
+            - name: ALL_PROXY
+              value: {{ $proxyURL | quote }}
+            - name: NO_PROXY
+              value: {{ default $root.Values.proxy.noProxy $proxy.noProxy | quote }}
+            {{- end }}
+            {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "scraper.fullname" $root }}-config
+          ports:
+            - name: health
+              containerPort: {{ $root.Values.workerDefaults.healthPort }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: health
+            periodSeconds: 15
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: health
+            periodSeconds: 15
+            timeoutSeconds: 2
+            failureThreshold: 1
+          resources:
+            {{- toYaml $resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - name: runtime-tmp
+              mountPath: /tmp
+            - name: tool-output
+              mountPath: {{ $root.Values.workerDefaults.outputPath | quote }}
+            - name: artifacts
+              mountPath: {{ $root.Values.workerDefaults.artifactStorePath | quote }}
+            - name: tool-state
+              mountPath: {{ $root.Values.workerDefaults.statePath | quote }}
+            - name: browser-shm
+              mountPath: /dev/shm
+            {{- range $index, $secretFile := default (list) $pool.secretFiles }}
+            - name: secret-file-{{ $index }}
+              mountPath: {{ $secretFile.mountPath | quote }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: runtime-tmp
+          emptyDir:
+            {{- with $workspace.tmp.medium }}
+            medium: {{ . | quote }}
+            {{- end }}
+            sizeLimit: {{ $workspace.tmp.sizeLimit | quote }}
+        - name: tool-output
+          {{- if $pool.outputPersistentVolumeClaim }}
+          persistentVolumeClaim:
+            claimName: {{ $pool.outputPersistentVolumeClaim | quote }}
+          {{- else }}
+          emptyDir:
+            {{- with $workspace.output.medium }}
+            medium: {{ . | quote }}
+            {{- end }}
+            sizeLimit: {{ $workspace.output.sizeLimit | quote }}
+          {{- end }}
+        - name: artifacts
+          {{- if $pool.artifactPersistentVolumeClaim }}
+          persistentVolumeClaim:
+            claimName: {{ $pool.artifactPersistentVolumeClaim | quote }}
+          {{- else }}
+          emptyDir:
+            {{- with $workspace.artifacts.medium }}
+            medium: {{ . | quote }}
+            {{- end }}
+            sizeLimit: {{ $workspace.artifacts.sizeLimit | quote }}
+          {{- end }}
+        - name: tool-state
+          {{- if $pool.statePersistentVolumeClaim }}
+          persistentVolumeClaim:
+            claimName: {{ $pool.statePersistentVolumeClaim | quote }}
+          {{- else }}
+          emptyDir:
+            {{- with $workspace.state.medium }}
+            medium: {{ . | quote }}
+            {{- end }}
+            sizeLimit: {{ $workspace.state.sizeLimit | quote }}
+          {{- end }}
+        - name: browser-shm
+          emptyDir:
+            {{- with $workspace.shm.medium }}
+            medium: {{ . | quote }}
+            {{- end }}
+            sizeLimit: {{ $workspace.shm.sizeLimit | quote }}
+        {{- range $index, $secretFile := default (list) $pool.secretFiles }}
+        - name: secret-file-{{ $index }}
+          secret:
+            secretName: {{ $secretFile.secretName | quote }}
+            defaultMode: 0400
+            items:
+              - key: {{ $secretFile.key | quote }}
+                path: {{ $secretFile.fileName | quote }}
+        {{- end }}
+---
+{{- if and $pool.autoscaling $pool.autoscaling.enabled }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "scraper.fullname" $root }}-worker-{{ $pool.name }}
+  labels:
+    {{- include "scraper.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: worker-autoscaler
+    scraper.io/parser-type: {{ $pool.parserType | quote }}
+    scraper.io/execution-class: {{ $className | quote }}
+spec:
+  scaleTargetRef:
+    name: {{ include "scraper.fullname" $root }}-worker-{{ $pool.name }}
+  pollingInterval: {{ $autoscalingPollingInterval }}
+  cooldownPeriod: {{ $autoscalingCooldownPeriod }}
+  minReplicaCount: {{ $autoscalingMinReplicas }}
+  maxReplicaCount: {{ $autoscalingMaxReplicas }}
+  triggers:
+    - type: redis-streams
+      metadata:
+        addressFromEnv: REDIS_ADDRESS
+        stream: {{ include "scraper.workerStream" (dict "root" $root "parserType" $pool.parserType) | quote }}
+        consumerGroup: {{ $root.Values.redis.streams.consumerGroup | quote }}
+        pendingEntriesCount: {{ $autoscalingPendingEntriesCount | quote }}
+---
+{{- end }}
+{{- end }}

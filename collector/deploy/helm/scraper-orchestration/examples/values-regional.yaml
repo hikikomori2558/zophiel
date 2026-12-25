@@ -1,0 +1,27 @@
+# Региональные API с точным контрактом. Каталог встроен в образ и активирует только
+# проверенные источники. Прямой исходящий доступ включён по умолчанию; если источнику
+# нужен прокси, я задаю одобренный оператором HTTP-прокси для конкретного pool.
+workerPools:
+  - name: regional-source
+    parserType: regional_source
+    executionClass: micro
+    image:
+      repository: scraper-orchestration-regional
+      tag: pinned
+    proxy:
+      mode: none
+    replicas: 1
+    concurrency: 4
+    taskTimeoutSeconds: 90
+    pendingReclaimMinIdleMs: 180000
+    taskLeaseRenewIntervalSeconds: 30
+    secretEnv:
+      - name: KZ_OPEN_DATA_API_KEY
+        secretName: scraper-orchestration-secrets
+        key: kz-open-data-api-key
+        optional: true
+    autoscaling:
+      enabled: true
+      minReplicas: 0
+      maxReplicas: 12
+      pendingEntriesCount: "20"

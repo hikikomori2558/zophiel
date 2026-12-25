@@ -1,0 +1,46 @@
+# Словарь префильтра (ТЗ 3.3). regex, регистронезависимо.
+# tier-1 источники проходят без проверки словарём — словарь работает для tier-2 и будущих общих фидов.
+version: 1
+
+include:
+  - trust boundary
+  - zero.?day|0day
+  - one.?day
+  - remote code execution|rce
+  - privilege escalation
+  - authentication bypass|auth bypass
+  - mfa fatigue|push fatigue
+  - token forgery|token theft|session hijack
+  - \boauth\b|\bsaml\b|\bjwt\b
+  - deseriali[sz]ation
+  - request smuggling
+  - parser differential|parsing differential
+  - protocol confusion|protocol downgrade
+  - supply.?chain (attack|compromise|incident)
+  - dependency confusion|typosquatting|starjacking
+  - ci/cd|build pipeline
+  - firmware (vulnerab|exploit|backdoor)
+  - iot (botnet|worm|vulnerab)|default credentials
+  - telnet|tr-069|cwmp
+  - prompt injection|jailbreak|llm (agent|tool)|agentic
+  - lateral movement|initial access
+  - ransomware|info stealer|infostealer|rootkit|bootkit|wiper
+  - side.?channel|speculative execution|rowhammer|fault injection|voltage glitch
+  - ssrf|cache (poisoning|deception)|reverse proxy
+  - dns (hijack|poisoning)|bgp hijack|route leak
+  - certificate forgery|signing key|code.?signing|pkifail
+  - secrets (leak|exposure)|hardcoded (credential|key)
+  - \bcve-\d{4}-\d{4,7}\b
+
+exclude:
+  - \bjobs?\b|hiring|careers|vacancy|вакансия
+  - press release|announces partnership
+  - call for papers|cfp closes
+  - salary survey|state of (the )?(industry|devops)
+  - webinar registration|upcoming webinar|virtual event
+  - \bgiveaway\b|book review
+
+changelog:
+  - date: 2026-09-30
+    version: 1
+    note: "начальный набор по таксономии Приложения А ТЗ"

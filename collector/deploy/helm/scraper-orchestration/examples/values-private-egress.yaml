@@ -1,0 +1,18 @@
+# Private-only Proxy Core on the Raspberry Pi Tailscale address.
+# Credentials are deliberately absent: create the referenced Kubernetes Secret first.
+proxy:
+  browserUrl: http://TAILNET_PROXY_IP:8080
+  managementUrl: http://TAILNET_PROXY_IP:8081
+  noProxy: localhost,127.0.0.1,.svc,.cluster.local,redis
+  minActive: 3
+  minConnectCapable: 1
+  minSuccessRate: "0.20"
+  maxConsecutiveFailures: 5
+  auth:
+    enabled: true
+    secretName: scraper-orchestration-proxy-core
+    proxyUrlKey: proxy-core-url
+    managementTokenKey: proxy-core-management-token
+
+workerDefaults:
+  requireProxyReady: true

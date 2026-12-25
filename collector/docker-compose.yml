@@ -1,0 +1,250 @@
+name: scraper-orchestration-layer
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  camoufox-worker:
+    build:
+      context: .
+      dockerfile: docker/camoufox-worker.Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      REDIS_TASK_STREAM: scraper:tasks
+      REDIS_OUTPUT_QUEUE: scraped:validated
+      REDIS_DLQ_STREAM: scraper:dlq
+      REDIS_FAILED_STREAM: scraper:failed
+      REDIS_MALFORMED_STREAM: scraper:malformed
+      REDIS_AUDIT_STREAM: scraper:audit
+      REDIS_FRONTIER_ZSET: scraper:frontier
+      REDIS_EXPIRED_STREAM: scraper:expired
+      REDIS_RETRY_ZSET: scraper:retry
+      REDIS_ACCESS_CHALLENGE_STREAM: scraper:access-challenges
+      REDIS_ACCESS_CHALLENGE_MAXLEN: ${REDIS_ACCESS_CHALLENGE_MAXLEN:-10000}
+      REDIS_PROXY_FEEDBACK_STREAM: proxy:feedback
+      REDIS_CONSUMER_GROUP: scraper-workers
+      PARSER_TYPE: company_profile
+      WORKER_TASK_TIMEOUT_SECONDS: 240
+      WORKER_PENDING_RECLAIM_MIN_IDLE_MS: 300000
+      WORKER_PENDING_RECLAIM_COUNT: 10
+      WORKER_TASK_LEASE_RENEW_INTERVAL_SECONDS: 60
+      WORKER_HEALTH_SERVER_ENABLED: "true"
+      WORKER_HEALTH_HOST: 0.0.0.0
+      WORKER_HEALTH_PORT: 8081
+      WORKER_POISON_PILL_THRESHOLD: 3
+      WORKER_REDIS_RECONNECT_BASE_DELAY_SECONDS: 1
+      WORKER_REDIS_RECONNECT_MAX_DELAY_SECONDS: 30
+      WORKER_REQUIRE_PROXY_READY: "true"
+      WORKER_PROXY_CHECK_INTERVAL_SECONDS: 10
+      DOMAIN_CIRCUIT_BREAKER_ENABLED: "true"
+      DOMAIN_FAILURE_THRESHOLD: 5
+      DOMAIN_COOLDOWN_SECONDS: 300
+      ADMISSION_ENABLED: "true"
+      ADMISSION_MAX_TASK_STREAM_LENGTH: 100000
+      ADMISSION_MAX_TASKS_PER_DOMAIN: 10000
+      TASK_DEDUPE_TTL_SECONDS: 86400
+      RESULT_DEDUPE_TTL_SECONDS: 604800
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-scraper-orchestration-layer}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      ARTIFACT_CAPTURE_ENABLED: ${ARTIFACT_CAPTURE_ENABLED:-true}
+      ARTIFACT_STORE_BACKEND: ${ARTIFACT_STORE_BACKEND:-local}
+      ARTIFACT_STORE_PATH: ${ARTIFACT_STORE_PATH:-/var/lib/scraper-orchestration/artifacts}
+      ARTIFACT_MAX_BYTES_PER_FILE: ${ARTIFACT_MAX_BYTES_PER_FILE:-5000000}
+      ARTIFACT_S3_BUCKET: ${ARTIFACT_S3_BUCKET:-}
+      ARTIFACT_S3_ENDPOINT_URL: ${ARTIFACT_S3_ENDPOINT_URL:-}
+      ARTIFACT_S3_REGION: ${ARTIFACT_S3_REGION:-}
+      ARTIFACT_S3_ACCESS_KEY_ID: ${ARTIFACT_S3_ACCESS_KEY_ID:-}
+      ARTIFACT_S3_SECRET_ACCESS_KEY: ${ARTIFACT_S3_SECRET_ACCESS_KEY:-}
+      ARTIFACT_S3_PREFIX: ${ARTIFACT_S3_PREFIX:-scraper-artifacts}
+      PROXY_CORE_URL: http://agentic-proxy-core:8080
+      PROXY_CORE_MANAGEMENT_URL: http://agentic-proxy-core:8081
+      HTTP_PROXY: http://agentic-proxy-core:8080
+      HTTPS_PROXY: http://agentic-proxy-core:8080
+      http_proxy: http://agentic-proxy-core:8080
+      https_proxy: http://agentic-proxy-core:8080
+      NO_PROXY: localhost,127.0.0.1,redis,agentic-proxy-core
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    shm_size: "1gb"
+    ports:
+      - "8081:8081"
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1024M
+
+  control-api:
+    build:
+      context: .
+      dockerfile: docker/camoufox-worker.Dockerfile
+    command: ["python", "-m", "scraper_orchestration.run_api"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      REDIS_TASK_STREAM: scraper:tasks
+      REDIS_OUTPUT_QUEUE: scraped:validated
+      REDIS_DLQ_STREAM: scraper:dlq
+      REDIS_FAILED_STREAM: scraper:failed
+      REDIS_MALFORMED_STREAM: scraper:malformed
+      REDIS_AUDIT_STREAM: scraper:audit
+      REDIS_FRONTIER_ZSET: scraper:frontier
+      REDIS_EXPIRED_STREAM: scraper:expired
+      REDIS_RETRY_ZSET: scraper:retry
+      REDIS_ACCESS_CHALLENGE_STREAM: scraper:access-challenges
+      REDIS_ACCESS_CHALLENGE_MAXLEN: ${REDIS_ACCESS_CHALLENGE_MAXLEN:-10000}
+      REDIS_PROXY_FEEDBACK_STREAM: proxy:feedback
+      REDIS_STREAM_MAXLEN: ${REDIS_STREAM_MAXLEN:-}
+      REDIS_CONSUMER_GROUP: scraper-workers
+      TASK_DEDUPE_TTL_SECONDS: 86400
+      ADMISSION_ENABLED: "true"
+      ADMISSION_MAX_TASK_STREAM_LENGTH: 100000
+      ADMISSION_MAX_TASKS_PER_DOMAIN: 10000
+      PROXY_CORE_MANAGEMENT_URL: http://agentic-proxy-core:8081
+      API_TOKEN: ${API_TOKEN:-}
+      API_TOKENS: ${API_TOKENS:-}
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-scraper-orchestration-layer}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      API_HOST: 0.0.0.0
+      API_PORT: 8090
+      NO_PROXY: localhost,127.0.0.1,redis,agentic-proxy-core
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - "${CONTROL_API_BIND_ADDRESS:-127.0.0.1}:8090:8090"
+    restart: unless-stopped
+
+  frontier-scheduler:
+    build:
+      context: .
+      dockerfile: docker/camoufox-worker.Dockerfile
+    command: ["python", "-m", "scraper_orchestration.run_scheduler"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      REDIS_TASK_STREAM: scraper:tasks
+      REDIS_OUTPUT_QUEUE: scraped:validated
+      REDIS_DLQ_STREAM: scraper:dlq
+      REDIS_FAILED_STREAM: scraper:failed
+      REDIS_MALFORMED_STREAM: scraper:malformed
+      REDIS_AUDIT_STREAM: scraper:audit
+      REDIS_FRONTIER_ZSET: scraper:frontier
+      REDIS_EXPIRED_STREAM: scraper:expired
+      REDIS_RETRY_ZSET: scraper:retry
+      REDIS_ACCESS_CHALLENGE_STREAM: scraper:access-challenges
+      REDIS_ACCESS_CHALLENGE_MAXLEN: ${REDIS_ACCESS_CHALLENGE_MAXLEN:-10000}
+      REDIS_PROXY_FEEDBACK_STREAM: proxy:feedback
+      REDIS_STREAM_MAXLEN: ${REDIS_STREAM_MAXLEN:-}
+      REDIS_CONSUMER_GROUP: scraper-workers
+      SCHEDULER_POLL_INTERVAL_SECONDS: 1
+      SCHEDULER_BATCH_SIZE: 100
+      OTEL_ENABLED: ${OTEL_ENABLED:-false}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-scraper-orchestration-layer}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      NO_PROXY: localhost,127.0.0.1,redis,agentic-proxy-core
+  regional-source-worker:
+    build:
+      context: .
+      dockerfile: docker/regional-worker.Dockerfile
+    init: true
+    read_only: true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      REDIS_TASK_STREAM: scraper:tasks
+      REDIS_OUTPUT_QUEUE: scraped:validated
+      REDIS_DLQ_STREAM: scraper:dlq
+      REDIS_FAILED_STREAM: scraper:failed
+      REDIS_MALFORMED_STREAM: scraper:malformed
+      REDIS_AUDIT_STREAM: scraper:audit
+      REDIS_FRONTIER_ZSET: scraper:frontier
+      REDIS_EXPIRED_STREAM: scraper:expired
+      REDIS_RETRY_ZSET: scraper:retry
+      REDIS_ACCESS_CHALLENGE_STREAM: scraper:access-challenges
+      REDIS_ACCESS_CHALLENGE_MAXLEN: ${REDIS_ACCESS_CHALLENGE_MAXLEN:-10000}
+      REDIS_PROXY_FEEDBACK_STREAM: proxy:feedback
+      REDIS_CONSUMER_GROUP: scraper-regional-workers
+      PARSER_TYPE: regional_source
+      REGIONAL_SOURCE_CATALOG_DIR: /app/config/regional_sources
+      REGIONAL_SOURCE_USER_AGENT: ${REGIONAL_SOURCE_USER_AGENT:-ScraperOrchestrationRegional/0.1}
+      KZ_OPEN_DATA_API_KEY: ${KZ_OPEN_DATA_API_KEY:-}
+      WORKER_CONCURRENCY: ${REGIONAL_WORKER_CONCURRENCY:-4}
+      WORKER_TASK_TIMEOUT_SECONDS: ${REGIONAL_WORKER_TASK_TIMEOUT_SECONDS:-90}
+      WORKER_PENDING_RECLAIM_MIN_IDLE_MS: 180000
+      WORKER_TASK_LEASE_RENEW_INTERVAL_SECONDS: 30
+      WORKER_REQUIRE_PROXY_READY: "false"
+      ARTIFACT_CAPTURE_ENABLED: ${ARTIFACT_CAPTURE_ENABLED:-true}
+      ARTIFACT_STORE_BACKEND: ${ARTIFACT_STORE_BACKEND:-local}
+      ARTIFACT_STORE_PATH: /var/lib/scraper-orchestration/artifacts
+      ARTIFACT_MAX_BYTES_PER_FILE: ${ARTIFACT_MAX_BYTES_PER_FILE:-5000000}
+      TOOL_HTTP_PROXY_URL: ${TOOL_HTTP_PROXY_URL:-}
+      TOOL_ADDITIONAL_ALLOWED_PROXY_URLS: ${TOOL_ADDITIONAL_ALLOWED_PROXY_URLS:-}
+      NO_PROXY: localhost,127.0.0.1,redis,agentic-proxy-core
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=134217728,mode=1777
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - ./config/regional_sources:/app/config/regional_sources:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+  minio:
+    image: minio/minio:latest
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    profiles: ["minio"]
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Реальный proxy-node только для чтения я подключаю к той же Docker-сети под этим
+  # именем или заменяю эту заглушку своим развёртыванием.
+  agentic-proxy-core:
+    image: alpine:3.20
+    command: ["sh", "-c", "echo 'Attach real agentic-proxy-core service here' && sleep infinity"]
+    profiles: ["placeholder"]
+
+volumes:
+  redis-data:
+  scraper-artifacts:
+  minio-data:

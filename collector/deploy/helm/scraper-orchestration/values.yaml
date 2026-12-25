@@ -1,0 +1,271 @@
+image:
+  repository: scraper-orchestration-layer
+  tag: latest
+  pullPolicy: IfNotPresent
+
+redis:
+  urlSecretName: scraper-orchestration-secrets
+  urlSecretKey: redis-url
+  address: redis:6379
+  streams:
+    taskPrefix: scraper:tasks
+    outputQueue: scraped:validated
+    outputMode: streams
+    dlq: scraper:dlq
+    failed: scraper:failed
+    malformed: scraper:malformed
+    audit: scraper:audit
+    frontier: scraper:frontier
+    expired: scraper:expired
+    retry: scraper:retry
+    accessChallenges: scraper:access-challenges
+    accessChallengeMaxlen: 10000
+    proxyFeedbackStream: proxy:feedback
+    consumerGroup: scraper-workers
+
+proxy:
+  browserUrl: http://agentic-proxy-core:8080
+  managementUrl: http://agentic-proxy-core:8081
+  noProxy: localhost,127.0.0.1,redis,agentic-proxy-core
+  minActive: 10
+  minConnectCapable: 5
+  minSuccessRate: "0.60"
+  maxConsecutiveFailures: 10
+  # При enabled URL с учётными данными и management-токен берутся только из Secret.
+  # Выключено по умолчанию, чтобы обычное локальное развёртывание не менялось.
+  auth:
+    enabled: false
+    secretName: scraper-orchestration-proxy-core
+    proxyUrlKey: proxy-core-url
+    managementTokenKey: proxy-core-management-token
+
+api:
+  enabled: true
+  replicas: 1
+  port: 8090
+  tokenSecretName: scraper-orchestration-secrets
+  tokenSecretKey: api-token
+  tokensSecretKey: api-tokens
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+      ephemeral-storage: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+      ephemeral-storage: 512Mi
+
+approval:
+  signingSecretName: scraper-orchestration-secrets
+  signingSecretKey: approval-signing-key
+  requestTtlSeconds: 900
+  leaseMaxTtlSeconds: 900
+
+scheduler:
+  enabled: true
+  replicas: 1
+  pollIntervalSeconds: 1
+  batchSize: 100
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    pendingEntriesCount: "100"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+      ephemeral-storage: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+      ephemeral-storage: 512Mi
+
+# Записываемое во время выполнения место для pod управления. Корневую файловую
+# систему я оставляю только для чтения; писать можно только в /tmp.
+runtimeDefaults:
+  tmpSizeLimit: 128Mi
+
+workerDefaults:
+  replicas: 1
+  concurrency: 2
+  taskTimeoutSeconds: 240
+  pendingReclaimMinIdleMs: 300000
+  pendingReclaimCount: 10
+  taskLeaseRenewIntervalSeconds: 60
+  healthServerEnabled: true
+  healthPort: 8081
+  poisonPillThreshold: 3
+  requireProxyReady: true
+  proxyCheckIntervalSeconds: 10
+  domainCircuitBreakerEnabled: true
+  domainFailureThreshold: 5
+  domainCooldownSeconds: 300
+  artifactCaptureEnabled: true
+  artifactStoreBackend: local
+  artifactStorePath: /var/lib/scraper-orchestration/artifacts
+  artifactS3Bucket: ""
+  artifactS3EndpointUrl: ""
+  artifactS3Region: ""
+  artifactS3Prefix: scraper-artifacts
+  artifactS3ServerSideEncryption: ""
+  artifactS3SseKmsKeyId: ""
+  outputPath: /var/lib/tool-output
+  statePath: /var/lib/tool-state
+  artifactMaxBytesPerFile: 5000000
+  # Резервное правило для старых pool без executionClass. Для явно классифицированных pool
+  # ресурсы класса авторитетны.
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+      ephemeral-storage: 512Mi
+    limits:
+      cpu: "1"
+      memory: 2Gi
+      ephemeral-storage: 3Gi
+
+# Класс исполнения держит ресурсы, записываемое рабочее пространство и политику
+# привилегий в одном проверенном месте. Pool может изменить размер рабочего пространства
+# и ресурсы, но не может подменить контекст безопасности через собственные values.
+executionClasses:
+  micro:
+    workspace:
+      tmp: {medium: Memory, sizeLimit: 256Mi}
+      output: {medium: "", sizeLimit: 512Mi}
+      artifacts: {medium: "", sizeLimit: 1Gi}
+      state: {medium: "", sizeLimit: 256Mi}
+      shm: {medium: Memory, sizeLimit: 512Mi}
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+        ephemeral-storage: 512Mi
+      limits:
+        cpu: "1"
+        memory: 2Gi
+        ephemeral-storage: 3Gi
+    podSecurityContext: {}
+    containerSecurityContext: {}
+
+  heavy:
+    workspace:
+      tmp: {medium: Memory, sizeLimit: 1Gi}
+      output: {medium: "", sizeLimit: 4Gi}
+      artifacts: {medium: "", sizeLimit: 4Gi}
+      state: {medium: "", sizeLimit: 1Gi}
+      shm: {medium: Memory, sizeLimit: 1Gi}
+    resources:
+      requests:
+        cpu: "1"
+        memory: 2Gi
+        ephemeral-storage: 2Gi
+      limits:
+        cpu: "4"
+        memory: 8Gi
+        ephemeral-storage: 12Gi
+    podSecurityContext: {}
+    containerSecurityContext: {}
+
+  meta:
+    workspace:
+      tmp: {medium: Memory, sizeLimit: 256Mi}
+      output: {medium: "", sizeLimit: 512Mi}
+      artifacts: {medium: "", sizeLimit: 1Gi}
+      state: {medium: "", sizeLimit: 1Gi}
+      shm: {medium: Memory, sizeLimit: 256Mi}
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+        ephemeral-storage: 512Mi
+      limits:
+        cpu: "2"
+        memory: 2Gi
+        ephemeral-storage: 4Gi
+    podSecurityContext: {}
+    containerSecurityContext: {}
+
+  raw-privileged:
+    workspace:
+      tmp: {medium: Memory, sizeLimit: 256Mi}
+      output: {medium: "", sizeLimit: 2Gi}
+      artifacts: {medium: "", sizeLimit: 2Gi}
+      state: {medium: "", sizeLimit: 512Mi}
+      shm: {medium: Memory, sizeLimit: 256Mi}
+    resources:
+      requests:
+        cpu: 500m
+        memory: 512Mi
+        ephemeral-storage: 1Gi
+      limits:
+        cpu: "2"
+        memory: 2Gi
+        ephemeral-storage: 6Gi
+    podSecurityContext:
+      runAsNonRoot: false
+      runAsUser: 0
+      runAsGroup: 0
+      fsGroup: 0
+    containerSecurityContext:
+      runAsNonRoot: false
+      runAsUser: 0
+      runAsGroup: 0
+      capabilities:
+        drop: [ALL]
+        add: [NET_RAW, NET_ADMIN]
+
+workerPools:
+  - name: company-profile
+    parserType: company_profile
+    executionClass: heavy
+    replicas: 1
+    # Переменные прокси я выдаю только pool, который явно включил эту опцию.
+    proxy:
+      mode: http
+      # Не перенаправляем Redis, Kubernetes API и внутренние обращения через egress.
+      injectStandardEnv: false
+    autoscaling:
+      enabled: true
+      minReplicas: 1
+      maxReplicas: 25
+      pendingEntriesCount: "10"
+
+task:
+  maxAttempts: 3
+  dedupeTtlSeconds: 86400
+  resultDedupeTtlSeconds: 604800
+  retryBaseDelaySeconds: 5
+  retryMaxDelaySeconds: 300
+  retryJitter: true
+  accessChallengeTtlSeconds: 86400
+
+admission:
+  enabled: true
+  maxTaskStreamLength: 100000
+  maxTasksPerDomain: 10000
+
+otel:
+  enabled: false
+  serviceName: scraper-orchestration-layer
+  exporterOtlpEndpoint: ""
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  privileged: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  capabilities:
+    drop:
+      - ALL

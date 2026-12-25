@@ -1,0 +1,214 @@
+{
+ "models": [
+  {
+   "version": 1,
+   "path": "models/weak_cls_v1.joblib",
+   "trained_at": "2026-09-30T10:33:00Z",
+   "labels_source": "weak_regex",
+   "train_n": 9421,
+   "val_n": 2494,
+   "val_since": "2026-07-01",
+   "val_f1": 0.5212,
+   "conf_threshold": 0.75,
+   "confident_share": 0.709,
+   "confident_accuracy": 0.9746
+  },
+  {
+   "version": 2,
+   "path": "models/weak_cls_v2.joblib",
+   "trained_at": "2026-09-30T12:00:42Z",
+   "labels_source": "weak_regex",
+   "train_n": 18614,
+   "val_n": 3283,
+   "val_since": "2026-07-01",
+   "val_f1": 0.5866,
+   "conf_threshold": 0.75,
+   "confident_share": 0.785,
+   "confident_accuracy": 0.9736
+  },
+  {
+   "version": 3,
+   "path": "models/weak_cls_v3.joblib",
+   "trained_at": "2026-09-30T14:24:45Z",
+   "labels_source": "weak_regex",
+   "model": "logreg+calib(sigmoid)",
+   "train_n": 23783,
+   "val_n": 3288,
+   "val_since": "2026-07-01",
+   "val_f1": 0.7302,
+   "conf_threshold": 0.7,
+   "confident_share": 0.85,
+   "confident_accuracy": 0.9721
+  },
+  {
+   "version": 4,
+   "path": "models/weak_cls_v4.joblib",
+   "trained_at": "2026-09-30T17:16:02Z",
+   "labels_source": "weak_regex",
+   "model": "logreg+calib(sigmoid)",
+   "train_n": 22262,
+   "val_n": 3129,
+   "val_since": "2026-07-01",
+   "val_f1": 0.6626,
+   "conf_threshold": 0.7,
+   "confident_share": 0.84,
+   "confident_accuracy": 0.9654
+  },
+  {
+   "version": 5,
+   "path": "/opt/zophiel/models/weak_cls_v5.joblib",
+   "trained_at": "2026-10-02T05:58:34Z",
+   "labels_source": "weak_regex",
+   "model": "logreg+calib(sigmoid)",
+   "train_n": 22589,
+   "val_n": 3315,
+   "val_since": "2026-07-01",
+   "val_f1": 0.6485,
+   "conf_threshold": 0.7,
+   "confident_share": 0.859,
+   "confident_accuracy": 0.9624
+  },
+  {
+   "version": 5,
+   "type": "mlp_v5_final",
+   "path": "/opt/zophiel/models/mlp_v4_final.pth",
+   "params": 6506499,
+   "val_f1": 0.8519,
+   "accuracy": 0.8832,
+   "f1_per_class": [
+    0.89,
+    0.93,
+    0.73
+   ],
+   "data_size": 382532,
+   "classes": [
+    "infrastructure",
+    "technical_boundary",
+    "trust_boundary"
+   ],
+   "trained_at": "2026-10-06T20:45:00Z",
+   "status": "accepted"
+  },
+  {
+   "version": 5,
+   "type": "mlp_v5_int8",
+   "path": "/opt/zophiel/models/mlp_v5_int8.ts",
+   "quantization": "dynamic_int8",
+   "val_f1_fp32": 0.8519,
+   "val_f1_int8": 0.8512,
+   "f1_drop": 0.0007,
+   "accuracy_int8": 0.8829,
+   "size_fp32_mb": 26.0,
+   "size_int8_mb": 6.6,
+   "trained_at": "2026-10-06T20:58:00Z",
+   "status": "accepted",
+   "artifact": "torchscript_int8_onednn"
+  },
+  {
+   "version": 2,
+   "type": "epss_kev_v2",
+   "path": "/opt/zophiel/models/epss_kev_v2_hgb.joblib",
+   "winner": "hist_gbm",
+   "results": [
+    {
+     "name": "baseline_epss",
+     "auc": 0.6187,
+     "ap": 0.0003,
+     "p100": 0.0,
+     "p500": 0.0,
+     "p1000": 0.001,
+     "r1000": 0.0294
+    },
+    {
+     "name": "logreg",
+     "auc": 0.9267,
+     "ap": 0.0012,
+     "p100": 0.0,
+     "p500": 0.0,
+     "p1000": 0.003,
+     "r1000": 0.0882
+    },
+    {
+     "name": "hist_gbm",
+     "auc": 0.968,
+     "ap": 0.0103,
+     "p100": 0.04,
+     "p500": 0.012,
+     "p1000": 0.009,
+     "r1000": 0.2647
+    },
+    {
+     "name": "micro_mlp",
+     "auc": 0.8383,
+     "ap": 0.0009,
+     "p100": 0.0,
+     "p500": 0.002,
+     "p1000": 0.003,
+     "r1000": 0.0882,
+     "params": 6465
+    }
+   ],
+   "features": 67,
+   "train_cohorts": [
+    "2025-11-01",
+    "2025-12-01",
+    "2026-01-01",
+    "2026-02-01",
+    "2026-03-01",
+    "2026-04-01",
+    "2026-05-01",
+    "2026-06-01",
+    "2026-07-01"
+   ],
+   "val_cohorts": [
+    "2026-08-01",
+    "2026-09-01"
+   ],
+   "data_size": 2184,
+   "trained_at": "2026-10-07T07:27:57Z",
+   "status": "accepted"
+  },
+  {
+   "version": 2,
+   "type": "epss_kev_v2b_gru",
+   "path": "/opt/zophiel/models/epss_kev_v2b_gru.pth",
+   "params": null,
+   "val": {
+    "name": "gru_2b",
+    "auc": 0.9565,
+    "ap": 0.53,
+    "p100": 0.3,
+    "p500": 0.068,
+    "p1000": 0.0476,
+    "r1000": 1.0
+   },
+   "data_size": 2184,
+   "trained_at": "2026-10-07T18:39:00Z",
+   "status": "accepted",
+   "note": "R@1000=1.0: \u0432\u0441\u0435 34 \u0431\u0443\u0434\u0443\u0449\u0438\u0445 KEV \u0432 \u0442\u043e\u043f-1000; P@100=0.30 \u043f\u0440\u043e\u0442\u0438\u0432 0.04 \u0443 2a"
+  },
+  {
+   "version": 7,
+   "type": "mlp_v7_feed",
+   "scope": "feed",
+   "path": "/opt/zophiel/models/mlp_v7_feed.pth",
+   "recipe": "scratch + CVE-linked \u0434\u0438\u0441\u0442\u0430\u043d\u0446\u0438\u043e\u043d\u043d\u0430\u044f \u0440\u0430\u0437\u043c\u0435\u0442\u043a\u0430 (8141 \u0444\u0438\u0434-\u0430\u0439\u0442\u0435\u043c)",
+   "gold_f1": 0.523,
+   "gold_n": 123,
+   "dist_val_f1": 0.61,
+   "baseline_gold_v5": 0.408,
+   "classes": [
+    "infrastructure",
+    "technical_boundary",
+    "trust_boundary"
+   ],
+   "trained_at": "2026-10-08T20:40:00Z",
+   "status": "accepted",
+   "note": "\u043b\u0443\u0447\u0448\u0438\u0439 \u0434\u043e\u0441\u0442\u0443\u043f\u043d\u044b\u0439 \u0434\u043b\u044f \u0444\u0438\u0434-\u0434\u043e\u043c\u0435\u043d\u0430; \u0440\u043e\u0441\u0442 \u2014 \u0447\u0435\u0440\u0435\u0437 \u0430\u043a\u0442\u0438\u0432\u043d\u0443\u044e \u0440\u0430\u0437\u043c\u0435\u0442\u043a\u0443"
+  }
+ ],
+ "construct_notes": {
+  "mlp_v5": "\u043b\u0435\u0439\u0431\u043b\u044b \u0434\u0430\u043c\u043f\u0430 (nvd_desc_embedded) \u043f\u043e\u0441\u0442\u0440\u043e\u0435\u043d\u044b \u0414\u041e relabel_expanded 05.10; \u0442\u0435\u043a\u0443\u0449\u0438\u0435 cwe_labels \u2014 \u0440\u0430\u0441\u0448\u0438\u0440\u0435\u043d\u043d\u0430\u044f \u043c\u0430\u043f\u0430; \u043a\u043e\u043d\u0441\u0442\u0440\u0443\u043a\u0442\u044b \u043d\u0435 \u0438\u0434\u0435\u043d\u0442\u0438\u0447\u043d\u044b. \u0424\u0438\u0434-\u0434\u043e\u043c\u0435\u043d: gold-200 macro-F1=0.408 (\u043d\u0435 0.852).",
+  "epss_kev_v2b_gru": "R@1000=1.0 \u043f\u043e\u043b\u0443\u0447\u0435\u043d \u043d\u0430 20:1 \u0441\u0443\u0431\u0434\u0438\u0441\u043a\u0440\u0435\u0442\u0438\u0437\u0430\u0446\u0438\u0438; honest rolling \u043d\u0435 \u043f\u0440\u043e\u0432\u043e\u0434\u0438\u043b\u0441\u044f; \u043f\u0440\u043e\u0434-\u0440\u0430\u043d\u0436\u0438\u0440\u043e\u0432\u0430\u043d\u0438\u0435 \u043f\u0435\u0440\u0435\u0432\u0435\u0434\u0435\u043d\u043e \u043d\u0430 hgb (rolling-validated 08.10)."
+ }
+}

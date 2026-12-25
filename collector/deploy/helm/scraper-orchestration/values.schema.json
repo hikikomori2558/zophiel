@@ -1,0 +1,688 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": [
+    "image",
+    "redis",
+    "proxy",
+    "api",
+    "approval",
+    "scheduler",
+    "runtimeDefaults",
+    "workerDefaults",
+    "executionClasses",
+    "workerPools",
+    "task",
+    "admission",
+    "podSecurityContext",
+    "containerSecurityContext"
+  ],
+  "definitions": {
+    "nonEmptyString": {
+      "type": "string",
+      "minLength": 1
+    },
+    "kubernetesObjectName": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?)*$"
+    },
+    "secretDataKey": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 253,
+      "pattern": "^[A-Za-z0-9._-]+$"
+    },
+    "quantity": {
+      "type": "string",
+      "minLength": 1
+    },
+    "resourceMap": {
+      "type": "object",
+      "properties": {
+        "cpu": { "$ref": "#/definitions/quantity" },
+        "memory": { "$ref": "#/definitions/quantity" },
+        "ephemeral-storage": { "$ref": "#/definitions/quantity" }
+      },
+      "additionalProperties": { "$ref": "#/definitions/quantity" }
+    },
+    "resources": {
+      "type": "object",
+      "properties": {
+        "requests": { "$ref": "#/definitions/resourceMap" },
+        "limits": { "$ref": "#/definitions/resourceMap" }
+      },
+      "additionalProperties": false
+    },
+    "executionResources": {
+      "type": "object",
+      "required": ["requests", "limits"],
+      "properties": {
+        "requests": {
+          "allOf": [
+            { "$ref": "#/definitions/resourceMap" },
+            { "required": ["cpu", "memory", "ephemeral-storage"] }
+          ]
+        },
+        "limits": {
+          "allOf": [
+            { "$ref": "#/definitions/resourceMap" },
+            { "required": ["cpu", "memory", "ephemeral-storage"] }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "workspaceVolume": {
+      "type": "object",
+      "required": ["medium", "sizeLimit"],
+      "properties": {
+        "medium": { "type": "string", "enum": ["", "Memory"] },
+        "sizeLimit": { "$ref": "#/definitions/quantity" }
+      },
+      "additionalProperties": false
+    },
+    "workspaceVolumeOverride": {
+      "type": "object",
+      "properties": {
+        "medium": { "type": "string", "enum": ["", "Memory"] },
+        "sizeLimit": { "$ref": "#/definitions/quantity" }
+      },
+      "additionalProperties": false
+    },
+    "workspace": {
+      "type": "object",
+      "required": ["tmp", "output", "artifacts", "state", "shm"],
+      "properties": {
+        "tmp": { "$ref": "#/definitions/workspaceVolume" },
+        "output": { "$ref": "#/definitions/workspaceVolume" },
+        "artifacts": { "$ref": "#/definitions/workspaceVolume" },
+        "state": { "$ref": "#/definitions/workspaceVolume" },
+        "shm": { "$ref": "#/definitions/workspaceVolume" }
+      },
+      "additionalProperties": false
+    },
+    "workspaceOverride": {
+      "type": "object",
+      "properties": {
+        "tmp": { "$ref": "#/definitions/workspaceVolumeOverride" },
+        "output": { "$ref": "#/definitions/workspaceVolumeOverride" },
+        "artifacts": { "$ref": "#/definitions/workspaceVolumeOverride" },
+        "state": { "$ref": "#/definitions/workspaceVolumeOverride" },
+        "shm": { "$ref": "#/definitions/workspaceVolumeOverride" }
+      },
+      "additionalProperties": false
+    },
+    "rootPodSecurityContext": {
+      "type": "object",
+      "required": ["runAsNonRoot", "runAsUser", "runAsGroup", "fsGroup", "seccompProfile"],
+      "properties": {
+        "runAsNonRoot": { "const": true },
+        "runAsUser": { "type": "integer", "minimum": 1 },
+        "runAsGroup": { "type": "integer", "minimum": 1 },
+        "fsGroup": { "type": "integer", "minimum": 1 },
+        "fsGroupChangePolicy": { "type": "string", "enum": ["Always", "OnRootMismatch"] },
+        "supplementalGroups": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 },
+          "uniqueItems": true
+        },
+        "seccompProfile": {
+          "type": "object",
+          "required": ["type"],
+          "properties": { "type": { "const": "RuntimeDefault" } },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "rootContainerSecurityContext": {
+      "type": "object",
+      "required": [
+        "allowPrivilegeEscalation",
+        "privileged",
+        "readOnlyRootFilesystem",
+        "runAsNonRoot",
+        "runAsUser",
+        "runAsGroup",
+        "capabilities"
+      ],
+      "properties": {
+        "allowPrivilegeEscalation": { "const": false },
+        "privileged": { "const": false },
+        "readOnlyRootFilesystem": { "const": true },
+        "runAsNonRoot": { "const": true },
+        "runAsUser": { "type": "integer", "minimum": 1 },
+        "runAsGroup": { "type": "integer", "minimum": 1 },
+        "capabilities": {
+          "type": "object",
+          "required": ["drop"],
+          "properties": {
+            "drop": {
+              "type": "array",
+              "items": { "const": "ALL" },
+              "minItems": 1,
+              "maxItems": 1
+            },
+            "add": { "type": "array", "maxItems": 0 }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "rawPodSecurityOverride": {
+      "type": "object",
+      "required": ["runAsNonRoot", "runAsUser", "runAsGroup", "fsGroup"],
+      "properties": {
+        "runAsNonRoot": { "const": false },
+        "runAsUser": { "const": 0 },
+        "runAsGroup": { "const": 0 },
+        "fsGroup": { "const": 0 }
+      },
+      "additionalProperties": false
+    },
+    "rawContainerSecurityOverride": {
+      "type": "object",
+      "required": ["runAsNonRoot", "runAsUser", "runAsGroup", "capabilities"],
+      "properties": {
+        "runAsNonRoot": { "const": false },
+        "runAsUser": { "const": 0 },
+        "runAsGroup": { "const": 0 },
+        "capabilities": {
+          "type": "object",
+          "required": ["drop", "add"],
+          "properties": {
+            "drop": {
+              "type": "array",
+              "items": { "const": "ALL" },
+              "minItems": 1,
+              "maxItems": 1
+            },
+            "add": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["NET_RAW", "NET_ADMIN"] },
+              "minItems": 2,
+              "maxItems": 2,
+              "uniqueItems": true,
+              "allOf": [
+                { "contains": { "const": "NET_RAW" } },
+                { "contains": { "const": "NET_ADMIN" } }
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "nonPrivilegedExecutionClass": {
+      "type": "object",
+      "required": ["workspace", "resources", "podSecurityContext", "containerSecurityContext"],
+      "properties": {
+        "workspace": { "$ref": "#/definitions/workspace" },
+        "resources": { "$ref": "#/definitions/executionResources" },
+        "podSecurityContext": { "type": "object", "maxProperties": 0 },
+        "containerSecurityContext": { "type": "object", "maxProperties": 0 }
+      },
+      "additionalProperties": false
+    },
+    "rawExecutionClass": {
+      "type": "object",
+      "required": ["workspace", "resources", "podSecurityContext", "containerSecurityContext"],
+      "properties": {
+        "workspace": { "$ref": "#/definitions/workspace" },
+        "resources": { "$ref": "#/definitions/executionResources" },
+        "podSecurityContext": { "$ref": "#/definitions/rawPodSecurityOverride" },
+        "containerSecurityContext": { "$ref": "#/definitions/rawContainerSecurityOverride" }
+      },
+      "additionalProperties": false
+    },
+    "poolProxy": {
+      "type": "object",
+      "required": ["mode"],
+      "properties": {
+        "mode": { "type": "string", "enum": ["none", "http", "socks"] },
+        "url": { "$ref": "#/definitions/nonEmptyString" },
+        "noProxy": { "type": "string" },
+        "injectStandardEnv": { "type": "boolean" },
+        "requireReady": { "type": "boolean" }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": { "mode": { "const": "socks" } },
+            "required": ["mode"]
+          },
+          "then": { "required": ["url"] }
+        },
+        {
+          "if": {
+            "properties": { "mode": { "const": "none" } },
+            "required": ["mode"]
+          },
+          "then": {
+            "not": { "required": ["url"] },
+            "properties": {
+              "injectStandardEnv": { "const": false },
+              "requireReady": { "const": false }
+            }
+          }
+        }
+      ]
+    },
+    "poolImage": {
+      "type": "object",
+      "properties": {
+        "repository": { "$ref": "#/definitions/nonEmptyString" },
+        "tag": { "$ref": "#/definitions/nonEmptyString" },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[a-f0-9]{64}$"
+        },
+        "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+      },
+      "additionalProperties": false
+    },
+    "secretEnv": {
+      "type": "object",
+      "required": ["name", "secretName", "key"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$" },
+        "secretName": { "$ref": "#/definitions/kubernetesObjectName" },
+        "key": { "$ref": "#/definitions/secretDataKey" },
+        "optional": { "type": "boolean" }
+      },
+      "additionalProperties": false
+    },
+    "secretFile": {
+      "type": "object",
+      "required": ["secretName", "key", "fileName", "mountPath"],
+      "properties": {
+        "secretName": { "$ref": "#/definitions/kubernetesObjectName" },
+        "key": { "$ref": "#/definitions/secretDataKey" },
+        "fileName": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        },
+        "envName": { "type": "string", "pattern": "^[A-Z_][A-Z0-9_]*$" },
+        "mountPath": {
+          "type": "string",
+          "pattern": "^/run/secrets/[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "autoscaling": {
+      "type": "object",
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "pollingInterval": { "type": "integer", "minimum": 1 },
+        "cooldownPeriod": { "type": "integer", "minimum": 0 },
+        "minReplicas": { "type": "integer", "minimum": 0 },
+        "maxReplicas": { "type": "integer", "minimum": 1 },
+        "pendingEntriesCount": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+      },
+      "additionalProperties": false
+    },
+    "workerPool": {
+      "type": "object",
+      "required": ["name", "parserType"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+        },
+        "parserType": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]{0,99}$"
+        },
+        "executionClass": {
+          "type": "string",
+          "enum": ["micro", "heavy", "meta", "raw-privileged"]
+        },
+        "replicas": { "type": "integer", "minimum": 0 },
+        "concurrency": { "type": "integer", "minimum": 1 },
+        "taskTimeoutSeconds": { "type": "number", "minimum": 1 },
+        "pendingReclaimMinIdleMs": { "type": "integer", "minimum": 1 },
+        "taskLeaseRenewIntervalSeconds": { "type": "number", "minimum": 1 },
+        "proxy": { "$ref": "#/definitions/poolProxy" },
+        "image": { "$ref": "#/definitions/poolImage" },
+        "workspace": { "$ref": "#/definitions/workspaceOverride" },
+        "resources": { "$ref": "#/definitions/resources" },
+        "artifactPersistentVolumeClaim": { "$ref": "#/definitions/nonEmptyString" },
+        "outputPersistentVolumeClaim": { "$ref": "#/definitions/nonEmptyString" },
+        "statePersistentVolumeClaim": { "$ref": "#/definitions/nonEmptyString" },
+        "rawPrivilegeAcknowledged": { "type": "boolean" },
+        "hostNetwork": { "type": "boolean" },
+        "serviceAccountName": { "$ref": "#/definitions/nonEmptyString" },
+        "automountServiceAccountToken": { "type": "boolean" },
+        "secretEnv": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/secretEnv" },
+          "maxItems": 32
+        },
+        "secretFiles": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/secretFile" },
+          "maxItems": 16
+        },
+        "nodeSelector": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "tolerations": {
+          "type": "array",
+          "items": { "type": "object" }
+        },
+        "autoscaling": { "$ref": "#/definitions/autoscaling" }
+      },
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": { "executionClass": { "const": "raw-privileged" } },
+            "required": ["executionClass"]
+          },
+          "then": {
+            "required": ["rawPrivilegeAcknowledged"],
+            "properties": { "rawPrivilegeAcknowledged": { "const": true } }
+          },
+          "else": {
+            "properties": {
+              "rawPrivilegeAcknowledged": { "const": false },
+              "hostNetwork": { "const": false }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "executionClass": { "const": "meta" } },
+            "required": ["executionClass"]
+          },
+          "else": {
+            "properties": {
+              "automountServiceAccountToken": { "const": false }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "automountServiceAccountToken": { "const": true } },
+            "required": ["automountServiceAccountToken"]
+          },
+          "then": { "required": ["serviceAccountName"] }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "image": {
+      "type": "object",
+      "required": ["repository", "tag", "pullPolicy"],
+      "properties": {
+        "repository": { "$ref": "#/definitions/nonEmptyString" },
+        "tag": { "$ref": "#/definitions/nonEmptyString" },
+        "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+      },
+      "additionalProperties": false
+    },
+    "redis": {
+      "type": "object",
+      "required": ["urlSecretName", "urlSecretKey", "address", "streams"],
+      "properties": {
+        "urlSecretName": { "$ref": "#/definitions/nonEmptyString" },
+        "urlSecretKey": { "$ref": "#/definitions/nonEmptyString" },
+        "address": { "$ref": "#/definitions/nonEmptyString" },
+        "streams": {
+          "type": "object",
+          "required": [
+            "taskPrefix",
+            "outputQueue",
+            "outputMode",
+            "dlq",
+            "failed",
+            "malformed",
+            "audit",
+            "frontier",
+            "expired",
+            "retry",
+            "accessChallenges",
+            "accessChallengeMaxlen",
+            "proxyFeedbackStream",
+            "consumerGroup"
+          ],
+          "properties": {
+            "taskPrefix": { "$ref": "#/definitions/nonEmptyString" },
+            "outputQueue": { "$ref": "#/definitions/nonEmptyString" },
+            "outputMode": { "type": "string", "enum": ["streams", "lists"] },
+            "dlq": { "$ref": "#/definitions/nonEmptyString" },
+            "failed": { "$ref": "#/definitions/nonEmptyString" },
+            "malformed": { "$ref": "#/definitions/nonEmptyString" },
+            "audit": { "$ref": "#/definitions/nonEmptyString" },
+            "frontier": { "$ref": "#/definitions/nonEmptyString" },
+            "expired": { "$ref": "#/definitions/nonEmptyString" },
+            "retry": { "$ref": "#/definitions/nonEmptyString" },
+            "accessChallenges": { "$ref": "#/definitions/nonEmptyString" },
+            "accessChallengeMaxlen": { "type": "integer", "minimum": 1 },
+            "proxyFeedbackStream": { "$ref": "#/definitions/nonEmptyString" },
+            "maxlen": { "type": ["integer", "null"], "minimum": 1 },
+            "consumerGroup": { "$ref": "#/definitions/nonEmptyString" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "proxy": {
+      "type": "object",
+      "required": [
+        "browserUrl",
+        "managementUrl",
+        "noProxy",
+        "minActive",
+        "minConnectCapable",
+        "minSuccessRate",
+        "maxConsecutiveFailures"
+      ],
+      "properties": {
+        "browserUrl": { "$ref": "#/definitions/nonEmptyString" },
+        "managementUrl": { "$ref": "#/definitions/nonEmptyString" },
+        "noProxy": { "type": "string" },
+        "minActive": { "type": "integer", "minimum": 0 },
+        "minConnectCapable": { "type": "integer", "minimum": 0 },
+        "minSuccessRate": { "type": "string" },
+        "maxConsecutiveFailures": { "type": "integer", "minimum": 0 },
+        "auth": {
+          "type": "object",
+          "required": ["enabled", "secretName", "proxyUrlKey", "managementTokenKey"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "secretName": { "$ref": "#/definitions/nonEmptyString" },
+            "proxyUrlKey": { "$ref": "#/definitions/nonEmptyString" },
+            "managementTokenKey": { "$ref": "#/definitions/nonEmptyString" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "api": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "replicas",
+        "port",
+        "tokenSecretName",
+        "tokenSecretKey",
+        "tokensSecretKey",
+        "resources"
+      ],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "replicas": { "type": "integer", "minimum": 0 },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "tokenSecretName": { "$ref": "#/definitions/nonEmptyString" },
+        "tokenSecretKey": { "$ref": "#/definitions/nonEmptyString" },
+        "tokensSecretKey": { "$ref": "#/definitions/nonEmptyString" },
+        "resources": { "$ref": "#/definitions/resources" }
+      },
+      "additionalProperties": false
+    },
+    "approval": {
+      "type": "object",
+      "required": [
+        "signingSecretName",
+        "signingSecretKey",
+        "requestTtlSeconds",
+        "leaseMaxTtlSeconds"
+      ],
+      "properties": {
+        "signingSecretName": { "$ref": "#/definitions/kubernetesObjectName" },
+        "signingSecretKey": { "$ref": "#/definitions/secretDataKey" },
+        "requestTtlSeconds": { "type": "integer", "minimum": 60, "maximum": 3600 },
+        "leaseMaxTtlSeconds": { "type": "integer", "minimum": 60, "maximum": 3600 }
+      },
+      "additionalProperties": false
+    },
+    "scheduler": {
+      "type": "object",
+      "required": ["enabled", "replicas", "pollIntervalSeconds", "batchSize", "resources"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "replicas": { "type": "integer", "minimum": 0 },
+        "pollIntervalSeconds": { "type": "number", "minimum": 0.1 },
+        "batchSize": { "type": "integer", "minimum": 1 },
+        "autoscaling": { "$ref": "#/definitions/autoscaling" },
+        "resources": { "$ref": "#/definitions/resources" }
+      },
+      "additionalProperties": false
+    },
+    "runtimeDefaults": {
+      "type": "object",
+      "required": ["tmpSizeLimit"],
+      "properties": {
+        "tmpSizeLimit": { "$ref": "#/definitions/quantity" }
+      },
+      "additionalProperties": false
+    },
+    "workerDefaults": {
+      "type": "object",
+      "required": [
+        "replicas",
+        "concurrency",
+        "taskTimeoutSeconds",
+        "pendingReclaimMinIdleMs",
+        "pendingReclaimCount",
+        "taskLeaseRenewIntervalSeconds",
+        "healthServerEnabled",
+        "healthPort",
+        "poisonPillThreshold",
+        "requireProxyReady",
+        "proxyCheckIntervalSeconds",
+        "domainCircuitBreakerEnabled",
+        "domainFailureThreshold",
+        "domainCooldownSeconds",
+        "artifactCaptureEnabled",
+        "artifactStoreBackend",
+        "artifactStorePath",
+        "outputPath",
+        "statePath",
+        "artifactMaxBytesPerFile",
+        "resources"
+      ],
+      "properties": {
+        "replicas": { "type": "integer", "minimum": 0 },
+        "concurrency": { "type": "integer", "minimum": 1 },
+        "taskTimeoutSeconds": { "type": "number", "minimum": 1 },
+        "pendingReclaimMinIdleMs": { "type": "integer", "minimum": 1 },
+        "pendingReclaimCount": { "type": "integer", "minimum": 1 },
+        "taskLeaseRenewIntervalSeconds": { "type": "number", "minimum": 1 },
+        "healthServerEnabled": { "type": "boolean" },
+        "healthPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "poisonPillThreshold": { "type": "integer", "minimum": 1 },
+        "requireProxyReady": { "type": "boolean" },
+        "proxyCheckIntervalSeconds": { "type": "number", "minimum": 1 },
+        "domainCircuitBreakerEnabled": { "type": "boolean" },
+        "domainFailureThreshold": { "type": "integer", "minimum": 1 },
+        "domainCooldownSeconds": { "type": "number", "minimum": 1 },
+        "artifactCaptureEnabled": { "type": "boolean" },
+        "artifactStoreBackend": { "type": "string", "enum": ["local", "s3"] },
+        "artifactStorePath": { "$ref": "#/definitions/nonEmptyString" },
+        "outputPath": { "$ref": "#/definitions/nonEmptyString" },
+        "statePath": { "$ref": "#/definitions/nonEmptyString" },
+        "artifactS3Bucket": { "type": "string" },
+        "artifactS3EndpointUrl": { "type": "string" },
+        "artifactS3Region": { "type": "string" },
+        "artifactS3Prefix": { "type": "string" },
+        "artifactS3ServerSideEncryption": { "type": "string" },
+        "artifactS3SseKmsKeyId": { "type": "string" },
+        "artifactMaxBytesPerFile": { "type": "integer", "minimum": 1 },
+        "resources": { "$ref": "#/definitions/executionResources" }
+      },
+      "additionalProperties": false
+    },
+    "executionClasses": {
+      "type": "object",
+      "required": ["micro", "heavy", "meta", "raw-privileged"],
+      "properties": {
+        "micro": { "$ref": "#/definitions/nonPrivilegedExecutionClass" },
+        "heavy": { "$ref": "#/definitions/nonPrivilegedExecutionClass" },
+        "meta": { "$ref": "#/definitions/nonPrivilegedExecutionClass" },
+        "raw-privileged": { "$ref": "#/definitions/rawExecutionClass" }
+      },
+      "additionalProperties": false
+    },
+    "workerPools": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/workerPool" }
+    },
+    "task": {
+      "type": "object",
+      "required": [
+        "maxAttempts",
+        "dedupeTtlSeconds",
+        "resultDedupeTtlSeconds",
+        "retryBaseDelaySeconds",
+        "retryMaxDelaySeconds",
+        "retryJitter",
+        "accessChallengeTtlSeconds"
+      ],
+      "properties": {
+        "maxAttempts": { "type": "integer", "minimum": 1 },
+        "dedupeTtlSeconds": { "type": "integer", "minimum": 0 },
+        "resultDedupeTtlSeconds": { "type": "integer", "minimum": 0 },
+        "retryBaseDelaySeconds": { "type": "number", "minimum": 0 },
+        "retryMaxDelaySeconds": { "type": "number", "minimum": 0 },
+        "retryJitter": { "type": "boolean" },
+        "accessChallengeTtlSeconds": { "type": "integer", "minimum": 60 }
+      },
+      "additionalProperties": false
+    },
+    "admission": {
+      "type": "object",
+      "required": ["enabled", "maxTaskStreamLength", "maxTasksPerDomain"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "maxTaskStreamLength": { "type": "integer", "minimum": 1 },
+        "maxTasksPerDomain": { "type": "integer", "minimum": 1 }
+      },
+      "additionalProperties": false
+    },
+    "otel": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "serviceName": { "type": "string" },
+        "exporterOtlpEndpoint": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "podSecurityContext": { "$ref": "#/definitions/rootPodSecurityContext" },
+    "containerSecurityContext": { "$ref": "#/definitions/rootContainerSecurityContext" }
+  }
+}

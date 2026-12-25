@@ -1,0 +1,116 @@
+{{- if .Values.scheduler.enabled }}
+{{- include "scraper.validateBaseSecurity" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "scraper.fullname" . }}-scheduler
+  labels:
+    {{- include "scraper.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontier-scheduler
+spec:
+  replicas: {{ .Values.scheduler.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: frontier-scheduler
+  template:
+    metadata:
+      labels:
+        {{- include "scraper.labels" . | nindent 8 }}
+        app.kubernetes.io/component: frontier-scheduler
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: scheduler
+          image: {{ include "scraper.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "scraper_orchestration.run_scheduler"]
+          env:
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.redis.urlSecretName }}
+                  key: {{ .Values.redis.urlSecretKey }}
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: TMPDIR
+              value: /tmp
+            - name: HOME
+              value: /tmp
+          envFrom:
+            - configMapRef:
+                name: {{ include "scraper.fullname" . }}-config
+          resources:
+            {{- toYaml .Values.scheduler.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - name: runtime-tmp
+              mountPath: /tmp
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import redis,os; r=redis.from_url(os.environ['REDIS_URL']); r.ping()"
+            periodSeconds: 10
+          livenessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import redis,os; r=redis.from_url(os.environ['REDIS_URL']); r.ping()"
+            periodSeconds: 30
+      volumes:
+        - name: runtime-tmp
+          emptyDir:
+            sizeLimit: {{ .Values.runtimeDefaults.tmpSizeLimit | quote }}
+---
+{{- if and .Values.scheduler.autoscaling .Values.scheduler.autoscaling.enabled }}
+{{- $pollingInterval := 15 }}
+{{- $cooldownPeriod := 180 }}
+{{- $minReplicas := 1 }}
+{{- $maxReplicas := 3 }}
+{{- $pendingEntriesCount := "100" }}
+{{- if hasKey .Values.scheduler.autoscaling "pollingInterval" }}
+{{- $pollingInterval = .Values.scheduler.autoscaling.pollingInterval }}
+{{- end }}
+{{- if hasKey .Values.scheduler.autoscaling "cooldownPeriod" }}
+{{- $cooldownPeriod = .Values.scheduler.autoscaling.cooldownPeriod }}
+{{- end }}
+{{- if hasKey .Values.scheduler.autoscaling "minReplicas" }}
+{{- $minReplicas = .Values.scheduler.autoscaling.minReplicas }}
+{{- end }}
+{{- if hasKey .Values.scheduler.autoscaling "maxReplicas" }}
+{{- $maxReplicas = .Values.scheduler.autoscaling.maxReplicas }}
+{{- end }}
+{{- if hasKey .Values.scheduler.autoscaling "pendingEntriesCount" }}
+{{- $pendingEntriesCount = .Values.scheduler.autoscaling.pendingEntriesCount }}
+{{- end }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "scraper.fullname" . }}-scheduler
+  labels:
+    {{- include "scraper.labels" . | nindent 4 }}
+    app.kubernetes.io/component: frontier-scheduler
+spec:
+  scaleTargetRef:
+    name: {{ include "scraper.fullname" . }}-scheduler
+  pollingInterval: {{ $pollingInterval }}
+  cooldownPeriod: {{ $cooldownPeriod }}
+  minReplicaCount: {{ $minReplicas }}
+  maxReplicaCount: {{ $maxReplicas }}
+  triggers:
+    - type: redis-streams
+      metadata:
+        addressFromEnv: REDIS_ADDRESS
+        stream: {{ .Values.redis.streams.frontier | quote }}
+        consumerGroup: {{ .Values.redis.streams.consumerGroup | quote }}
+        pendingEntriesCount: {{ $pendingEntriesCount | quote }}
+        activationTargetValue: "1"
+---
+{{- end }}
+{{- end }}

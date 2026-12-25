@@ -1,0 +1,449 @@
+x-tool-worker: &tool-worker
+  init: true
+  restart: unless-stopped
+  working_dir: /var/lib/tool-state
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  stop_grace_period: 30s
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,nodev,size=268435456,mode=1777
+    - /run:rw,noexec,nosuid,nodev,size=16777216,mode=0755
+  depends_on:
+    redis:
+      condition: service_healthy
+  deploy:
+    resources:
+      limits:
+        cpus: "2.0"
+        memory: 2G
+        pids: 256
+
+x-tool-worker-environment: &tool-worker-environment
+  REDIS_URL: redis://redis:6379/0
+  REDIS_TASK_STREAM: scraper:tasks
+  REDIS_OUTPUT_QUEUE: scraped:validated
+  REDIS_DLQ_STREAM: scraper:dlq
+  REDIS_FAILED_STREAM: scraper:failed
+  REDIS_MALFORMED_STREAM: scraper:malformed
+  REDIS_AUDIT_STREAM: scraper:audit
+  REDIS_FRONTIER_ZSET: scraper:frontier
+  REDIS_EXPIRED_STREAM: scraper:expired
+  REDIS_RETRY_ZSET: scraper:retry
+  REDIS_ACCESS_CHALLENGE_STREAM: scraper:access-challenges
+  REDIS_PROXY_FEEDBACK_STREAM: proxy:feedback
+  REDIS_CONSUMER_GROUP: scraper-tool-workers
+  APPROVAL_SIGNING_KEY: ${APPROVAL_SIGNING_KEY:-}
+  WORKER_CONCURRENCY: "1"
+  # Самый большой лимит времени адаптера сейчас у Amass: 1800 секунд.
+  # Лимит выполнения я держу выше него, а порог возврата — выше обоих.
+  WORKER_TASK_TIMEOUT_SECONDS: "2100"
+  WORKER_PENDING_RECLAIM_MIN_IDLE_MS: "2400000"
+  WORKER_TASK_LEASE_RENEW_INTERVAL_SECONDS: "30"
+  WORKER_HEALTH_SERVER_ENABLED: "false"
+  ACTIVE_SCAN_ALLOWED_DOMAINS: ${ACTIVE_SCAN_ALLOWED_DOMAINS:-}
+  ACTIVE_SCAN_ALLOWED_CIDRS: ${ACTIVE_SCAN_ALLOWED_CIDRS:-}
+  ARTIFACT_CAPTURE_ENABLED: ${ARTIFACT_CAPTURE_ENABLED:-true}
+  ARTIFACT_STORE_BACKEND: ${ARTIFACT_STORE_BACKEND:-local}
+  ARTIFACT_STORE_PATH: ${ARTIFACT_STORE_PATH:-/var/lib/scraper-orchestration/artifacts}
+  ARTIFACT_MAX_BYTES_PER_FILE: ${ARTIFACT_MAX_BYTES_PER_FILE:-5000000}
+  ARTIFACT_S3_BUCKET: ${ARTIFACT_S3_BUCKET:-}
+  ARTIFACT_S3_ENDPOINT_URL: ${ARTIFACT_S3_ENDPOINT_URL:-}
+  ARTIFACT_S3_REGION: ${ARTIFACT_S3_REGION:-}
+  ARTIFACT_S3_ACCESS_KEY_ID: ${ARTIFACT_S3_ACCESS_KEY_ID:-}
+  ARTIFACT_S3_SECRET_ACCESS_KEY: ${ARTIFACT_S3_SECRET_ACCESS_KEY:-}
+  ARTIFACT_S3_PREFIX: ${ARTIFACT_S3_PREFIX:-scraper-artifacts}
+  ARTIFACT_S3_SERVER_SIDE_ENCRYPTION: ${ARTIFACT_S3_SERVER_SIDE_ENCRYPTION:-}
+  ARTIFACT_S3_SSE_KMS_KEY_ID: ${ARTIFACT_S3_SSE_KMS_KEY_ID:-}
+  TOOL_OUTPUT_DIR: /var/lib/tool-output
+  TOOL_STATE_DIR: /var/lib/tool-state
+  TOOL_ADDITIONAL_ALLOWED_PROXY_URLS: ${TOOL_ADDITIONAL_ALLOWED_PROXY_URLS:-}
+  HOME: /var/lib/tool-state
+
+x-http-proxy-environment: &http-proxy-environment
+  WORKER_REQUIRE_PROXY_READY: ${WORKER_REQUIRE_PROXY_READY:-true}
+  PROXY_CORE_URL: ${PROXY_CORE_URL:-http://agentic-proxy-core:8080}
+  PROXY_CORE_MANAGEMENT_URL: ${PROXY_CORE_MANAGEMENT_URL:-http://agentic-proxy-core:8081}
+  PROXY_CORE_MANAGEMENT_TOKEN: ${PROXY_CORE_MANAGEMENT_TOKEN:-}
+  TOOL_HTTP_PROXY_URL: ${TOOL_HTTP_PROXY_URL:-http://agentic-proxy-core:8080}
+
+services:
+  # Прокси по умолчанию я добавляю к доверенным задачам инструментов в слое политик API.
+  # SOCKS остаётся пустым, пока оператор не развернёт отдельный проверенный endpoint;
+  # текущий Agentic Proxy Core пока даёт только пересылающий HTTP-прокси/CONNECT.
+  control-api:
+    environment:
+      TOOL_HTTP_PROXY_URL: ${TOOL_HTTP_PROXY_URL:-http://agentic-proxy-core:8080}
+      TOOL_SOCKS_PROXY_URL: ${TOOL_SOCKS_PROXY_URL:-}
+      TOOL_ADDITIONAL_ALLOWED_PROXY_URLS: ${TOOL_ADDITIONAL_ALLOWED_PROXY_URLS:-}
+      ACTIVE_SCAN_ALLOWED_DOMAINS: ${ACTIVE_SCAN_ALLOWED_DOMAINS:-}
+      ACTIVE_SCAN_ALLOWED_CIDRS: ${ACTIVE_SCAN_ALLOWED_CIDRS:-}
+
+  ivre-query-worker:
+    <<: *tool-worker
+    profiles: ["ivre"]
+    build:
+      context: .
+      dockerfile: docker/tools/ivre.Dockerfile
+    environment:
+      <<: *tool-worker-environment
+      PARSER_TYPE: ivre_query
+      WORKER_REQUIRE_PROXY_READY: "false"
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - ivre-output:/var/lib/tool-output
+      - ivre-state:/var/lib/tool-state
+      - ./docker/tools/ivre.conf:/etc/ivre.conf:ro
+      - ./tools/ivre:/opt/upstream/ivre:ro
+
+  masscan-worker:
+    <<: *tool-worker
+    profiles: ["raw-linux"]
+    build:
+      context: .
+      dockerfile: docker/tools/masscan.Dockerfile
+    user: "0:0"
+    network_mode: host
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+    environment:
+      <<: *tool-worker-environment
+      REDIS_URL: ${RAW_TOOL_REDIS_URL:-redis://127.0.0.1:6379/0}
+      PARSER_TYPE: masscan_scan
+      WORKER_REQUIRE_PROXY_READY: "false"
+      TOOL_MAX_RATE: ${MASSCAN_MAX_RATE:-100}
+      MASSCAN_EXCLUDE_FILE: /etc/masscan/exclude.conf
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - masscan-output:/var/lib/tool-output
+      - masscan-state:/var/lib/tool-state
+      - ./tools/masscan/data/exclude.conf:/etc/masscan/exclude.conf:ro
+      - ./tools/masscan:/opt/upstream/masscan:ro
+
+  zmap-worker:
+    <<: *tool-worker
+    profiles: ["raw-linux"]
+    build:
+      context: .
+      dockerfile: docker/tools/zmap.Dockerfile
+    user: "0:0"
+    network_mode: host
+    cap_add:
+      - NET_RAW
+      - NET_ADMIN
+    environment:
+      <<: *tool-worker-environment
+      REDIS_URL: ${RAW_TOOL_REDIS_URL:-redis://127.0.0.1:6379/0}
+      PARSER_TYPE: zmap_scan
+      WORKER_REQUIRE_PROXY_READY: "false"
+      TOOL_MAX_RATE: ${ZMAP_MAX_RATE:-100}
+      ZMAP_BLOCKLIST_FILE: /etc/zmap/blocklist.conf
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - zmap-output:/var/lib/tool-output
+      - zmap-state:/var/lib/tool-state
+      - ./tools/zmap/conf/blocklist.conf:/etc/zmap/blocklist.conf:ro
+      - ./tools/zmap:/opt/upstream/zmap:ro
+
+  zgrab2-worker:
+    <<: *tool-worker
+    profiles: ["direct-recon"]
+    build:
+      context: .
+      dockerfile: docker/tools/zgrab2.Dockerfile
+    environment:
+      <<: *tool-worker-environment
+      PARSER_TYPE: zgrab2_grab
+      WORKER_REQUIRE_PROXY_READY: "false"
+      ZGRAB2_BLOCKLIST_FILE: /etc/zgrab2/blocklist.conf
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - zgrab2-output:/var/lib/tool-output
+      - zgrab2-state:/var/lib/tool-state
+      - ./tools/zgrab2/conf/blocklist.conf:/etc/zgrab2/blocklist.conf:ro
+      - ./tools/zgrab2:/opt/upstream/zgrab2:ro
+
+  bbot-worker:
+    <<: *tool-worker
+    profiles: ["partial-http"]
+    build:
+      context: .
+      dockerfile: docker/tools/bbot.Dockerfile
+    environment:
+      <<: [*tool-worker-environment, *http-proxy-environment]
+      PARSER_TYPE: bbot_scan
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - bbot-output:/var/lib/tool-output
+      - bbot-state:/var/lib/tool-state
+      - ./tools/bbot:/opt/upstream/bbot:ro
+
+  amass-worker:
+    <<: *tool-worker
+    profiles: ["partial-http"]
+    build:
+      context: .
+      dockerfile: docker/tools/amass.Dockerfile
+    environment:
+      <<: [*tool-worker-environment, *http-proxy-environment]
+      PARSER_TYPE: amass_enum
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - amass-output:/var/lib/tool-output
+      - amass-state:/var/lib/tool-state
+      - ./tools/amass:/opt/upstream/amass:ro
+
+  nuclei-worker:
+    <<: *tool-worker
+    profiles: ["http-recon"]
+    build:
+      context: .
+      dockerfile: docker/tools/nuclei.Dockerfile
+    environment:
+      <<: [*tool-worker-environment, *http-proxy-environment]
+      PARSER_TYPE: nuclei_scan
+      NUCLEI_TEMPLATES_DIR: /opt/nuclei-templates
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - nuclei-output:/var/lib/tool-output
+      - nuclei-state:/var/lib/tool-state
+      - ./config/tools/nuclei-templates:/opt/nuclei-templates:ro
+      - ./tools/nuclei:/opt/upstream/nuclei:ro
+
+  nettacker-worker:
+    <<: *tool-worker
+    profiles: ["active-direct"]
+    build:
+      context: .
+      dockerfile: docker/tools/nettacker.Dockerfile
+    environment:
+      <<: *tool-worker-environment
+      PARSER_TYPE: nettacker_scan
+      WORKER_REQUIRE_PROXY_READY: "false"
+      TOOL_SOCKS_PROXY_URL: ${TOOL_SOCKS_PROXY_URL:-}
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - nettacker-output:/var/lib/tool-output
+      - nettacker-state:/var/lib/tool-state
+      - ./tools/nettacker:/opt/upstream/nettacker:ro
+
+  spiderfoot-worker:
+    <<: *tool-worker
+    profiles: ["partial-http"]
+    build:
+      context: .
+      dockerfile: docker/tools/spiderfoot.Dockerfile
+    environment:
+      <<: [*tool-worker-environment, *http-proxy-environment]
+      PARSER_TYPE: spiderfoot_scan
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - spiderfoot-output:/var/lib/tool-output
+      - spiderfoot-state:/var/lib/tool-state
+      - ./tools/spiderfoot:/opt/upstream/spiderfoot:ro
+
+  maigret-worker:
+    <<: *tool-worker
+    profiles: ["osint-http"]
+    build:
+      context: .
+      dockerfile: docker/tools/maigret.Dockerfile
+    environment:
+      <<: [*tool-worker-environment, *http-proxy-environment]
+      PARSER_TYPE: maigret_lookup
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - maigret-output:/var/lib/tool-output
+      - maigret-state:/var/lib/tool-state
+      - ./tools/maigret:/opt/upstream/maigret:ro
+
+  sherlock-worker:
+    <<: *tool-worker
+    profiles: ["osint-http"]
+    build:
+      context: .
+      dockerfile: docker/tools/sherlock.Dockerfile
+    environment:
+      <<: [*tool-worker-environment, *http-proxy-environment]
+      PARSER_TYPE: sherlock_lookup
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - sherlock-output:/var/lib/tool-output
+      - sherlock-state:/var/lib/tool-state
+      - ./tools/sherlock:/opt/upstream/sherlock:ro
+
+  holehe-worker:
+    <<: *tool-worker
+    profiles: ["osint-http"]
+    build:
+      context: .
+      dockerfile: docker/tools/holehe.Dockerfile
+    environment:
+      <<: [*tool-worker-environment, *http-proxy-environment]
+      PARSER_TYPE: holehe_email_lookup
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - holehe-output:/var/lib/tool-output
+      - holehe-state:/var/lib/tool-state
+      - ./tools/holehe:/opt/upstream/holehe:ro
+
+  ignorant-worker:
+    <<: *tool-worker
+    profiles: ["osint-http"]
+    build:
+      context: .
+      dockerfile: docker/tools/ignorant.Dockerfile
+    environment:
+      <<: [*tool-worker-environment, *http-proxy-environment]
+      PARSER_TYPE: ignorant_phone_lookup
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - ignorant-output:/var/lib/tool-output
+      - ignorant-state:/var/lib/tool-state
+      - ./tools/ignorant:/opt/upstream/ignorant:ro
+
+  toutatis-worker:
+    <<: *tool-worker
+    profiles: ["osint-http"]
+    build:
+      context: .
+      dockerfile: docker/tools/toutatis.Dockerfile
+    environment:
+      <<: [*tool-worker-environment, *http-proxy-environment]
+      PARSER_TYPE: toutatis_instagram_lookup
+      TOUTATIS_SESSION_FILE: /run/secrets/toutatis_session
+    secrets:
+      - source: toutatis_session
+        target: toutatis_session
+        mode: 0400
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - toutatis-output:/var/lib/tool-output
+      - toutatis-state:/var/lib/tool-state
+      - ./tools/toutatis:/opt/upstream/toutatis:ro
+
+  favfreak-worker:
+    <<: *tool-worker
+    profiles: ["http-recon"]
+    build:
+      context: .
+      dockerfile: docker/tools/favfreak.Dockerfile
+    environment:
+      <<: [*tool-worker-environment, *http-proxy-environment]
+      PARSER_TYPE: favfreak_favicon_scan
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - favfreak-output:/var/lib/tool-output
+      - favfreak-state:/var/lib/tool-state
+      - ./tools/favfreak:/opt/upstream/favfreak:ro
+
+  photon-worker:
+    <<: *tool-worker
+    profiles: ["heavy-http"]
+    build:
+      context: .
+      dockerfile: docker/tools/photon.Dockerfile
+    environment:
+      <<: [*tool-worker-environment, *http-proxy-environment]
+      PARSER_TYPE: photon_crawl
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 4G
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - photon-output:/var/lib/tool-output
+      - photon-state:/var/lib/tool-state
+      - ./tools/photon:/opt/upstream/photon:ro
+
+  gowitness-worker:
+    <<: *tool-worker
+    profiles: ["heavy-http"]
+    build:
+      context: .
+      dockerfile: docker/tools/gowitness.Dockerfile
+    shm_size: "1gb"
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=1073741824,mode=1777
+      - /run:rw,noexec,nosuid,nodev,size=16777216,mode=0755
+    environment:
+      <<: [*tool-worker-environment, *http-proxy-environment]
+      PARSER_TYPE: gowitness_capture
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 4G
+          pids: 512
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - gowitness-output:/var/lib/tool-output
+      - gowitness-state:/var/lib/tool-state
+      - ./tools/gowitness:/opt/upstream/gowitness:ro
+
+  trufflehog-worker:
+    <<: *tool-worker
+    profiles: ["heavy-http"]
+    build:
+      context: .
+      dockerfile: docker/tools/trufflehog.Dockerfile
+    environment:
+      <<: [*tool-worker-environment, *http-proxy-environment]
+      PARSER_TYPE: trufflehog_repository_scan
+    deploy:
+      resources:
+        limits:
+          cpus: "4.0"
+          memory: 4G
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - trufflehog-output:/var/lib/tool-output
+      - trufflehog-state:/var/lib/tool-state
+      - ./tools/trufflehog:/opt/upstream/trufflehog:ro
+
+volumes:
+  scraper-artifacts:
+  ivre-output:
+  ivre-state:
+  masscan-output:
+  masscan-state:
+  zmap-output:
+  zmap-state:
+  zgrab2-output:
+  zgrab2-state:
+  bbot-output:
+  bbot-state:
+  amass-output:
+  amass-state:
+  nuclei-output:
+  nuclei-state:
+  nettacker-output:
+  nettacker-state:
+  spiderfoot-output:
+  spiderfoot-state:
+  maigret-output:
+  maigret-state:
+  sherlock-output:
+  sherlock-state:
+  holehe-output:
+  holehe-state:
+  ignorant-output:
+  ignorant-state:
+  toutatis-output:
+  toutatis-state:
+  favfreak-output:
+  favfreak-state:
+  photon-output:
+  photon-state:
+  gowitness-output:
+  gowitness-state:
+  trufflehog-output:
+  trufflehog-state:
+
+secrets:
+  toutatis_session:
+    file: ${TOUTATIS_SESSION_FILE:-./config/secrets/toutatis-session.example}

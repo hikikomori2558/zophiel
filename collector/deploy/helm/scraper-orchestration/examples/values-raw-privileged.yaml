@@ -1,0 +1,25 @@
+# Пример: сканер с сырыми сокетами на отдельном, явно выбранном Linux-узле.
+# Контейнер всё равно не привилегирован и получает только NET_RAW/NET_ADMIN.
+# Явное подтверждение обязательно и проверяется схемой.
+workerPools:
+  - name: masscan
+    parserType: masscan_scan
+    executionClass: raw-privileged
+    rawPrivilegeAcknowledged: true
+    hostNetwork: true
+    image:
+      repository: scraper-orchestration-masscan
+      tag: pinned
+    proxy:
+      mode: none
+    nodeSelector:
+      scraper.io/raw-scan-node: "true"
+      kubernetes.io/os: linux
+    tolerations:
+      - key: scraper.io/raw-scan
+        operator: Equal
+        value: dedicated
+        effect: NoSchedule
+    replicas: 1
+    autoscaling:
+      enabled: false

@@ -1,0 +1,19 @@
+# Пример: сохраняемые фазы контроллера Axiom. Облачная учётная запись приходит
+# из отдельного Kubernetes ServiceAccount; учётные данные в values я не засовываю.
+# Эта форма контроллера не запускается: в репозитории намеренно нет драйвера и образа
+# Axiom, пока не готовы сверка состояния и финализаторы удаления.
+workerPools:
+  - name: axiom-meta
+    parserType: axiom_run
+    executionClass: meta
+    image:
+      repository: scraper-orchestration-axiom
+      tag: pinned
+    proxy:
+      mode: none
+    serviceAccountName: scraper-axiom-controller
+    automountServiceAccountToken: true
+    statePersistentVolumeClaim: scraper-axiom-state
+    replicas: 0
+    autoscaling:
+      enabled: false

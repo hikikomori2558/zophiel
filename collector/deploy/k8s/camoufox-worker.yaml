@@ -1,0 +1,89 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: camoufox-worker-company-profile
+  namespace: scraper-orchestration
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: camoufox-worker
+      parser-type: company-profile
+  template:
+    metadata:
+      labels:
+        app: camoufox-worker
+        parser-type: company-profile
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+        - name: worker
+          image: scraper-orchestration-layer:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "scraper_orchestration.run_worker"]
+          env:
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: scraper-orchestration-secrets
+                  key: redis-url
+            - name: APPROVAL_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: scraper-orchestration-secrets
+                  key: approval-signing-key
+            - name: PARSER_TYPE
+              value: company_profile
+            - name: HTTP_PROXY
+              value: http://agentic-proxy-core:8080
+            - name: HTTPS_PROXY
+              value: http://agentic-proxy-core:8080
+            - name: NO_PROXY
+              value: localhost,127.0.0.1,redis,agentic-proxy-core
+          envFrom:
+            - configMapRef:
+                name: scraper-orchestration-config
+          ports:
+            - name: health
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: health
+            periodSeconds: 15
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: health
+            periodSeconds: 15
+            timeoutSeconds: 2
+            failureThreshold: 1
+          resources:
+            requests:
+              cpu: 500m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: browser-shm
+              mountPath: /dev/shm
+            - name: failure-artifacts
+              mountPath: /var/lib/scraper-orchestration/artifacts
+      volumes:
+        - name: browser-shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Gi
+        - name: failure-artifacts
+          emptyDir: {}

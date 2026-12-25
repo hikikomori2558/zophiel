@@ -1,0 +1,74 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "scraper.fullname" . }}-config
+  labels:
+    {{- include "scraper.labels" . | nindent 4 }}
+data:
+  REDIS_ADDRESS: {{ .Values.redis.address | quote }}
+  REDIS_TASK_STREAM: {{ .Values.redis.streams.taskPrefix | quote }}
+  REDIS_OUTPUT_QUEUE: {{ .Values.redis.streams.outputQueue | quote }}
+  REDIS_OUTPUT_MODE: {{ .Values.redis.streams.outputMode | quote }}
+  REDIS_DLQ_STREAM: {{ .Values.redis.streams.dlq | quote }}
+  REDIS_FAILED_STREAM: {{ .Values.redis.streams.failed | quote }}
+  REDIS_MALFORMED_STREAM: {{ .Values.redis.streams.malformed | quote }}
+  REDIS_AUDIT_STREAM: {{ .Values.redis.streams.audit | quote }}
+  REDIS_FRONTIER_ZSET: {{ .Values.redis.streams.frontier | quote }}
+  REDIS_EXPIRED_STREAM: {{ .Values.redis.streams.expired | quote }}
+  REDIS_RETRY_ZSET: {{ .Values.redis.streams.retry | quote }}
+  REDIS_ACCESS_CHALLENGE_STREAM: {{ .Values.redis.streams.accessChallenges | quote }}
+  REDIS_ACCESS_CHALLENGE_MAXLEN: {{ .Values.redis.streams.accessChallengeMaxlen | quote }}
+  REDIS_PROXY_FEEDBACK_STREAM: {{ .Values.redis.streams.proxyFeedbackStream | quote }}
+  REDIS_STREAM_MAXLEN: {{ .Values.redis.streams.maxlen | default "" | quote }}
+  REDIS_CONSUMER_GROUP: {{ .Values.redis.streams.consumerGroup | quote }}
+  PROXY_CORE_URL: {{ .Values.proxy.browserUrl | quote }}
+  PROXY_CORE_MANAGEMENT_URL: {{ .Values.proxy.managementUrl | quote }}
+  MIN_PROXY_ACTIVE: {{ .Values.proxy.minActive | quote }}
+  MIN_PROXY_CONNECT_CAPABLE: {{ .Values.proxy.minConnectCapable | quote }}
+  MIN_PROXY_SUCCESS_RATE: {{ .Values.proxy.minSuccessRate | quote }}
+  MAX_PROXY_CONSECUTIVE_FAILURES: {{ .Values.proxy.maxConsecutiveFailures | quote }}
+  TASK_MAX_ATTEMPTS: {{ .Values.task.maxAttempts | quote }}
+  TASK_DEDUPE_TTL_SECONDS: {{ .Values.task.dedupeTtlSeconds | quote }}
+  RESULT_DEDUPE_TTL_SECONDS: {{ .Values.task.resultDedupeTtlSeconds | quote }}
+  TASK_RETRY_BASE_DELAY_SECONDS: {{ .Values.task.retryBaseDelaySeconds | quote }}
+  TASK_RETRY_MAX_DELAY_SECONDS: {{ .Values.task.retryMaxDelaySeconds | quote }}
+  ACCESS_CHALLENGE_TTL_SECONDS: {{ .Values.task.accessChallengeTtlSeconds | quote }}
+  APPROVAL_REQUEST_TTL_SECONDS: {{ .Values.approval.requestTtlSeconds | quote }}
+  APPROVAL_LEASE_MAX_TTL_SECONDS: {{ .Values.approval.leaseMaxTtlSeconds | quote }}
+  REGIONAL_SOURCE_CATALOG_DIR: "/app/config/regional_sources"
+  WORKER_CONCURRENCY: {{ .Values.workerDefaults.concurrency | quote }}
+  WORKER_TASK_TIMEOUT_SECONDS: {{ .Values.workerDefaults.taskTimeoutSeconds | quote }}
+  WORKER_PENDING_RECLAIM_MIN_IDLE_MS: {{ .Values.workerDefaults.pendingReclaimMinIdleMs | quote }}
+  WORKER_PENDING_RECLAIM_COUNT: {{ .Values.workerDefaults.pendingReclaimCount | quote }}
+  WORKER_TASK_LEASE_RENEW_INTERVAL_SECONDS: {{ .Values.workerDefaults.taskLeaseRenewIntervalSeconds | quote }}
+  WORKER_HEALTH_SERVER_ENABLED: {{ .Values.workerDefaults.healthServerEnabled | quote }}
+  WORKER_HEALTH_HOST: "0.0.0.0"
+  WORKER_HEALTH_PORT: {{ .Values.workerDefaults.healthPort | quote }}
+  WORKER_POISON_PILL_THRESHOLD: {{ .Values.workerDefaults.poisonPillThreshold | quote }}
+  WORKER_REQUIRE_PROXY_READY: {{ .Values.workerDefaults.requireProxyReady | quote }}
+  WORKER_PROXY_CHECK_INTERVAL_SECONDS: {{ .Values.workerDefaults.proxyCheckIntervalSeconds | quote }}
+  DOMAIN_CIRCUIT_BREAKER_ENABLED: {{ .Values.workerDefaults.domainCircuitBreakerEnabled | quote }}
+  DOMAIN_FAILURE_THRESHOLD: {{ .Values.workerDefaults.domainFailureThreshold | quote }}
+  DOMAIN_COOLDOWN_SECONDS: {{ .Values.workerDefaults.domainCooldownSeconds | quote }}
+  ARTIFACT_CAPTURE_ENABLED: {{ .Values.workerDefaults.artifactCaptureEnabled | quote }}
+  ARTIFACT_STORE_BACKEND: {{ .Values.workerDefaults.artifactStoreBackend | default "local" | quote }}
+  ARTIFACT_STORE_PATH: {{ .Values.workerDefaults.artifactStorePath | quote }}
+  ARTIFACT_MAX_BYTES_PER_FILE: {{ .Values.workerDefaults.artifactMaxBytesPerFile | quote }}
+  ARTIFACT_S3_BUCKET: {{ .Values.workerDefaults.artifactS3Bucket | default "" | quote }}
+  ARTIFACT_S3_ENDPOINT_URL: {{ .Values.workerDefaults.artifactS3EndpointUrl | default "" | quote }}
+  ARTIFACT_S3_REGION: {{ .Values.workerDefaults.artifactS3Region | default "" | quote }}
+  ARTIFACT_S3_PREFIX: {{ .Values.workerDefaults.artifactS3Prefix | default "scraper-artifacts" | quote }}
+  ARTIFACT_S3_SERVER_SIDE_ENCRYPTION: {{ .Values.workerDefaults.artifactS3ServerSideEncryption | default "" | quote }}
+  ARTIFACT_S3_SSE_KMS_KEY_ID: {{ .Values.workerDefaults.artifactS3SseKmsKeyId | default "" | quote }}
+  TASK_RETRY_JITTER: {{ .Values.task.retryJitter | quote }}
+  ADMISSION_ENABLED: {{ .Values.admission.enabled | quote }}
+  ADMISSION_MAX_TASK_STREAM_LENGTH: {{ .Values.admission.maxTaskStreamLength | quote }}
+  ADMISSION_MAX_TASKS_PER_DOMAIN: {{ .Values.admission.maxTasksPerDomain | quote }}
+  SCHEDULER_ENABLED: {{ .Values.scheduler.enabled | quote }}
+  SCHEDULER_POLL_INTERVAL_SECONDS: {{ .Values.scheduler.pollIntervalSeconds | quote }}
+  SCHEDULER_BATCH_SIZE: {{ .Values.scheduler.batchSize | quote }}
+  OTEL_ENABLED: {{ .Values.otel.enabled | quote }}
+  OTEL_SERVICE_NAME: {{ .Values.otel.serviceName | quote }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.otel.exporterOtlpEndpoint | quote }}
+  API_HOST: "0.0.0.0"
+  API_PORT: {{ .Values.api.port | quote }}

@@ -1,0 +1,19 @@
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: camoufox-worker-company-profile-redis-stream
+  namespace: scraper-orchestration
+spec:
+  scaleTargetRef:
+    name: camoufox-worker-company-profile
+  pollingInterval: 15
+  cooldownPeriod: 180
+  minReplicaCount: 1
+  maxReplicaCount: 25
+  triggers:
+    - type: redis-streams
+      metadata:
+        addressFromEnv: REDIS_ADDRESS
+        stream: scraper:tasks:company_profile
+        consumerGroup: scraper-workers
+        pendingEntriesCount: "10"

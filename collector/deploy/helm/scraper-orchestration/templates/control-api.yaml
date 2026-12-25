@@ -1,0 +1,109 @@
+{{- if .Values.api.enabled }}
+{{- include "scraper.validateBaseSecurity" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "scraper.fullname" . }}-api
+  labels:
+    {{- include "scraper.labels" . | nindent 4 }}
+    app.kubernetes.io/component: control-api
+spec:
+  replicas: {{ .Values.api.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: control-api
+  template:
+    metadata:
+      labels:
+        {{- include "scraper.labels" . | nindent 8 }}
+        app.kubernetes.io/component: control-api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: api
+          image: {{ include "scraper.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["python", "-m", "scraper_orchestration.run_api"]
+          env:
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.redis.urlSecretName }}
+                  key: {{ .Values.redis.urlSecretKey }}
+            - name: API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.tokenSecretName }}
+                  key: {{ .Values.api.tokenSecretKey }}
+                  optional: true
+            - name: API_TOKENS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.api.tokenSecretName }}
+                  key: {{ .Values.api.tokensSecretKey }}
+                  optional: true
+            - name: APPROVAL_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.approval.signingSecretName }}
+                  key: {{ .Values.approval.signingSecretKey }}
+            {{- if .Values.proxy.auth.enabled }}
+            - name: PROXY_CORE_MANAGEMENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.proxy.auth.secretName | quote }}
+                  key: {{ .Values.proxy.auth.managementTokenKey | quote }}
+            {{- end }}
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: TMPDIR
+              value: /tmp
+            - name: HOME
+              value: /tmp
+          envFrom:
+            - configMapRef:
+                name: {{ include "scraper.fullname" . }}-config
+          ports:
+            - name: http
+              containerPort: {{ .Values.api.port }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          volumeMounts:
+            - name: runtime-tmp
+              mountPath: /tmp
+      volumes:
+        - name: runtime-tmp
+          emptyDir:
+            sizeLimit: {{ .Values.runtimeDefaults.tmpSizeLimit | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "scraper.fullname" . }}-api
+  labels:
+    {{- include "scraper.labels" . | nindent 4 }}
+    app.kubernetes.io/component: control-api
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: control-api
+  ports:
+    - name: http
+      port: {{ .Values.api.port }}
+      targetPort: http
+{{- end }}

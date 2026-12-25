@@ -1,0 +1,317 @@
+name: ${COMPOSE_PROJECT_NAME:-intelligence-orchestrator}
+
+x-redis-environment: &redis-environment
+  REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@platform-redis:6379/0
+  REDIS_TASK_STREAM: ${REDIS_TASK_STREAM:-scraper:tasks}
+  REDIS_OUTPUT_MODE: ${REDIS_OUTPUT_MODE:-streams}
+  REDIS_OUTPUT_QUEUE: ${REDIS_OUTPUT_QUEUE:-scraped:validated}
+  REDIS_OUTPUT_MAXLEN: ${REDIS_OUTPUT_MAXLEN:-100000}
+  REDIS_DLQ_STREAM: ${REDIS_DLQ_STREAM:-scraper:dlq}
+  REDIS_FAILED_STREAM: ${REDIS_FAILED_STREAM:-scraper:failed}
+  REDIS_MALFORMED_STREAM: ${REDIS_MALFORMED_STREAM:-scraper:malformed}
+  REDIS_AUDIT_STREAM: ${REDIS_AUDIT_STREAM:-scraper:audit}
+  REDIS_FRONTIER_ZSET: ${REDIS_FRONTIER_ZSET:-scraper:frontier}
+  REDIS_EXPIRED_STREAM: ${REDIS_EXPIRED_STREAM:-scraper:expired}
+  REDIS_RETRY_ZSET: ${REDIS_RETRY_ZSET:-scraper:retry}
+  REDIS_ACCESS_CHALLENGE_STREAM: ${REDIS_ACCESS_CHALLENGE_STREAM:-scraper:access-challenges}
+  REDIS_PROXY_FEEDBACK_STREAM: ${REDIS_PROXY_FEEDBACK_STREAM:-proxy:feedback}
+  REDIS_STREAM_MAXLEN: ${REDIS_STREAM_MAXLEN:-500000}
+  REDIS_DLQ_MAXLEN: ${REDIS_DLQ_MAXLEN:-100000}
+  REDIS_FAILED_MAXLEN: ${REDIS_FAILED_MAXLEN:-500000}
+  REDIS_AUDIT_MAXLEN: ${REDIS_AUDIT_MAXLEN:-1000000}
+  REDIS_MALFORMED_MAXLEN: ${REDIS_MALFORMED_MAXLEN:-10000}
+  REDIS_ACCESS_CHALLENGE_MAXLEN: ${REDIS_ACCESS_CHALLENGE_MAXLEN:-10000}
+  OTEL_ENABLED: ${OTEL_ENABLED:-false}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+
+x-control-environment: &control-environment
+  <<: *redis-environment
+  APPROVAL_SIGNING_KEY: ${APPROVAL_SIGNING_KEY:?APPROVAL_SIGNING_KEY is required}
+  PROXY_CORE_MANAGEMENT_URL: ${PROXY_CORE_MANAGEMENT_URL:?PROXY_CORE_MANAGEMENT_URL is required}
+  PROXY_CORE_MANAGEMENT_TOKEN: ${PROXY_CORE_MANAGEMENT_TOKEN:?PROXY_CORE_MANAGEMENT_TOKEN is required}
+  MIN_PROXY_ACTIVE: ${MIN_PROXY_ACTIVE:?MIN_PROXY_ACTIVE is required}
+  MIN_PROXY_CONNECT_CAPABLE: ${MIN_PROXY_CONNECT_CAPABLE:?MIN_PROXY_CONNECT_CAPABLE is required}
+  MIN_PROXY_SUCCESS_RATE: ${MIN_PROXY_SUCCESS_RATE:?MIN_PROXY_SUCCESS_RATE is required}
+  ACTIVE_SCAN_ALLOWED_DOMAINS: ${ACTIVE_SCAN_ALLOWED_DOMAINS:-}
+  ACTIVE_SCAN_ALLOWED_CIDRS: ${ACTIVE_SCAN_ALLOWED_CIDRS:-}
+  NO_PROXY: localhost,127.0.0.1,platform-redis
+  no_proxy: localhost,127.0.0.1,platform-redis
+
+x-worker-environment: &worker-environment
+  <<: *control-environment
+  TOOL_HTTP_PROXY_URL: ${TOOL_HTTP_PROXY_URL:?credentialed TOOL_HTTP_PROXY_URL is required}
+  ARTIFACT_CAPTURE_ENABLED: ${ARTIFACT_CAPTURE_ENABLED:-true}
+  ARTIFACT_STORE_BACKEND: ${ARTIFACT_STORE_BACKEND:-local}
+  ARTIFACT_STORE_PATH: ${ARTIFACT_STORE_PATH:-/var/lib/scraper-orchestration/artifacts}
+  ARTIFACT_MAX_BYTES_PER_FILE: ${ARTIFACT_MAX_BYTES_PER_FILE:-5000000}
+  # Обычные proxy env я намеренно гашу: адаптер передаёт
+  # credentialed URL только в штатный proxy API инструмента.
+  HTTP_PROXY: ""
+  HTTPS_PROXY: ""
+  ALL_PROXY: ""
+  http_proxy: ""
+  https_proxy: ""
+  all_proxy: ""
+
+x-service-defaults: &service-defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: ${CONTAINER_LOG_MAX_SIZE:-20m}
+      max-file: ${CONTAINER_LOG_MAX_FILES:-5}
+
+services:
+  redis:
+    image: redis:7.4.5-alpine
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+      - --maxmemory
+      - ${REDIS_MAXMEMORY:-2gb}
+      - --maxmemory-policy
+      - noeviction
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - redis-cli -a "$$REDIS_PASSWORD" ping | grep -q PONG
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
+    volumes:
+      - redis-data:/data
+    networks:
+      backplane:
+        aliases:
+          - platform-redis
+    logging:
+      driver: json-file
+      options:
+        max-size: ${CONTAINER_LOG_MAX_SIZE:-20m}
+        max-file: ${CONTAINER_LOG_MAX_FILES:-5}
+
+  control-api:
+    <<: *service-defaults
+    image: local/scraper-orchestration:${ORCHESTRATOR_IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: docker/camoufox-worker.Dockerfile
+    command: ["python", "-m", "scraper_orchestration.run_api"]
+    environment:
+      <<: *control-environment
+      API_TOKEN: ${API_TOKEN:?API_TOKEN or scoped API_TOKENS is required}
+      API_TOKENS: ${API_TOKENS:-}
+      API_HOST: 0.0.0.0
+      API_PORT: 8090
+      HOME: /tmp
+      TMPDIR: /tmp
+    depends_on:
+      redis:
+        condition: service_healthy
+    ports:
+      - ${CONTROL_API_BIND_ADDRESS:-127.0.0.1}:8090:8090
+    networks:
+      backplane:
+        # Fixed, lower gateway priority: this network is transport-only.
+        gw_priority: 0
+      egress:
+        # У dual-homed контейнера default route должен быть только через
+        # guard-ированную сеть. При одинаковом приоритете выбор не является
+        # частью нашего security contract.
+        gw_priority: 1
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=134217728,mode=1777
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json,urllib.request;
+          body=json.load(urllib.request.urlopen('http://127.0.0.1:8090/readyz',timeout=3));
+          assert body.get('ok') is True
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          pids: 256
+
+  frontier-scheduler:
+    <<: *service-defaults
+    image: local/scraper-orchestration:${ORCHESTRATOR_IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: docker/camoufox-worker.Dockerfile
+    command: ["python", "-m", "scraper_orchestration.run_scheduler"]
+    environment:
+      <<: *redis-environment
+      HOME: /tmp
+      TMPDIR: /tmp
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - backplane
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=67108864,mode=1777
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import os,redis;
+          assert redis.from_url(os.environ['REDIS_URL']).ping()
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          pids: 128
+
+  camoufox-worker:
+    <<: *service-defaults
+    image: local/scraper-orchestration:${ORCHESTRATOR_IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: docker/camoufox-worker.Dockerfile
+    environment:
+      <<: *worker-environment
+      PARSER_TYPE: company_profile
+      WORKER_REQUIRE_PROXY_READY: "true"
+      WORKER_HEALTH_SERVER_ENABLED: "true"
+      WORKER_HEALTH_HOST: 0.0.0.0
+      WORKER_HEALTH_PORT: 8081
+      HOME: /tmp
+      TMPDIR: /tmp
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      backplane:
+        gw_priority: 0
+      egress:
+        # The external guarded network is the only default route.
+        gw_priority: 1
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    shm_size: 1gb
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,size=536870912,mode=1777
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8081/health"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1536M
+          pids: 512
+
+  regional-source-worker:
+    <<: *service-defaults
+    image: local/scraper-regional-worker:${ORCHESTRATOR_IMAGE_TAG:-dev}
+    build:
+      context: .
+      dockerfile: docker/regional-worker.Dockerfile
+    init: true
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      <<: *worker-environment
+      PARSER_TYPE: regional_source
+      REDIS_CONSUMER_GROUP: scraper-regional-workers
+      REGIONAL_SOURCE_CATALOG_DIR: /app/config/regional_sources
+      KZ_OPEN_DATA_API_KEY: ${KZ_OPEN_DATA_API_KEY:-}
+      WORKER_REQUIRE_PROXY_READY: "true"
+      WORKER_HEALTH_SERVER_ENABLED: "true"
+      WORKER_HEALTH_HOST: 0.0.0.0
+      WORKER_HEALTH_PORT: 8081
+      HOME: /tmp
+      TMPDIR: /tmp
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      backplane:
+        gw_priority: 0
+      egress:
+        gw_priority: 1
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=134217728,mode=1777
+    volumes:
+      - scraper-artifacts:/var/lib/scraper-orchestration/artifacts
+      - ./config/regional_sources:/app/config/regional_sources:ro
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import json,urllib.request;
+          json.load(urllib.request.urlopen('http://127.0.0.1:8081/health',timeout=3))
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+          pids: 256
+
+networks:
+  backplane:
+    name: ${PLATFORM_BACKPLANE_NETWORK:-intelligence-backplane}
+    driver: bridge
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.name: br-intel-back
+  egress:
+    name: ${PLATFORM_EGRESS_NETWORK:-intelligence-egress}
+    # Эту сеть я намеренно не создаю из Compose. Root-owned installer
+    # создаёт fixed bridge/subnet с ICC=false, ставит native nftables и
+    # Docker/host defense rules; read-only checker является обязательным gate.
+    external: true
+
+volumes:
+  redis-data:
+    name: ${REDIS_VOLUME_NAME:-intelligence-redis-data}
+  scraper-artifacts:
+    name: ${ARTIFACT_VOLUME_NAME:-intelligence-scraper-artifacts}

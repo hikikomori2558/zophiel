@@ -1,0 +1,107 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: regional-source-worker
+  namespace: scraper-orchestration
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: regional-source-worker
+      parser-type: regional-source
+  template:
+    metadata:
+      labels:
+        app: regional-source-worker
+        parser-type: regional-source
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: scraper-orchestration-regional:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-m", "scraper_orchestration.run_worker"]
+          env:
+            - name: REDIS_URL
+              valueFrom:
+                secretKeyRef:
+                  name: scraper-orchestration-secrets
+                  key: redis-url
+            - name: APPROVAL_SIGNING_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: scraper-orchestration-secrets
+                  key: approval-signing-key
+            - name: PARSER_TYPE
+              value: regional_source
+            - name: WORKER_REQUIRE_PROXY_READY
+              value: "false"
+            - name: WORKER_CONCURRENCY
+              value: "4"
+            - name: WORKER_TASK_TIMEOUT_SECONDS
+              value: "90"
+            - name: WORKER_PENDING_RECLAIM_MIN_IDLE_MS
+              value: "180000"
+            - name: WORKER_TASK_LEASE_RENEW_INTERVAL_SECONDS
+              value: "30"
+            - name: KZ_OPEN_DATA_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: scraper-orchestration-secrets
+                  key: kz-open-data-api-key
+                  optional: true
+          envFrom:
+            - configMapRef:
+                name: scraper-orchestration-config
+          ports:
+            - name: health
+              containerPort: 8081
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: health
+            periodSeconds: 15
+            timeoutSeconds: 2
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: health
+            periodSeconds: 15
+            timeoutSeconds: 2
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+              ephemeral-storage: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+              ephemeral-storage: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: runtime-tmp
+              mountPath: /tmp
+            - name: artifacts
+              mountPath: /var/lib/scraper-orchestration/artifacts
+      volumes:
+        - name: runtime-tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 128Mi
+        - name: artifacts
+          emptyDir:
+            sizeLimit: 1Gi

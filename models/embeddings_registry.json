@@ -1,0 +1,36 @@
+{
+  "runs": [
+    {
+      "trained_at": "2026-09-30T15:28:55Z",
+      "pairs": 40000,
+      "steps": 1200,
+      "baseline_acc": 0.8833,
+      "ft_acc": 0.9777,
+      "adopted": true,
+      "path": "~/analitics/zophiel/models/bge-small-ft-v1"
+    },
+    {
+      "trained_at": "2026-09-30T17:09:06Z",
+      "round": 1,
+      "pairs": 60000,
+      "pairs_branch_b_cve": 30000,
+      "steps": 2500,
+      "base_model": "~/analitics/zophiel/models/bge-small-ft-v1",
+      "baseline_acc": 0.9847,
+      "ft_acc": 0.9807,
+      "adopted": false,
+      "path": null
+    },
+    {
+      "trained_at": "2026-09-30T17:54:13Z",
+      "experiment": "backbone-bge-base",
+      "pairs": 50000,
+      "steps": 1200,
+      "small_ft_acc": 0.988,
+      "base_raw_acc": 0.8468,
+      "base_ft_acc": 0.9576,
+      "adopted": false,
+      "path": null
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+# Zophiel v3.0 — настройки Serving Tier
+paths:
+  db: data/zophiel.db
+  raw: data/raw
+
+collector:
+  timeout_s: 60
+  retries: 5
+  backoff_base_s: 2.0
+  arxiv_delay_s: 3.0      # этикет arXiv API: пауза между постраничными запросами
+  hn_delay_s: 0.5
+
+text:
+  max_body_chars: 4000    # усечение текста в items.body (полный текст — в raw storage)
+  raw_max_chars: 50000    # потолок сырого файла
+
+retention:
+  raw_days: 30            # чистка raw storage (реализуется отдельной джобой этапа 4+)
+
+# --- этап 2 (заготовка, до Novelty Engine не используется) ---
+novelty:
+  window_days: 90
+  top_k: 5
+  percentile: 0.95
+
+# --- этап 3 ---
+llm:
+  model: glm-5.3-flash
+  base_url_env: ZOPHIEL_LLM_BASE_URL    # OpenAI-совместимый эндпоинт
+  api_key_env: ZOPHIEL_LLM_API_KEY
+  daily_token_budget: 200000
+  temperature: 0.1
+
+# --- оперативные пакеты (hot incidents) ---
+incidents:
+  dir: incidents            # досье-каталоги
+  outbox: outbox            # готовые zip + недоставленное
+  templates_dir: third_party/nuclei-templates   # официальный репозиторий ProjectDiscovery
+  templates_url: https://codeload.github.com/projectdiscovery/nuclei-templates/tar.gz/refs/heads/main
+  tf_family_min: 50         # абсолютный порог IOC/сутки по семейству (до накопления истории)
+  epss_jump: 0.2            # дельта EPSS, считаемая скачком
+  kev_window_days: 3        # свежие KEV-добавления считаются горячими
+
+notification:
+  telegram_bot_token_env: ZOPHIEL_TG_TOKEN   # BotFather, когда появится
+  telegram_chat_id_env: ZOPHIEL_TG_CHAT_ID
+  smtp_host_env: ZOPHIEL_SMTP_HOST           # e-mail, когда появится
+  smtp_user_env: ZOPHIEL_SMTP_USER
+  smtp_pass_env: ZOPHIEL_SMTP_PASS
+  smtp_from_env: ZOPHIEL_SMTP_FROM
+  smtp_to_env: ZOPHIEL_SMTP_TO

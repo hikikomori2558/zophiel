@@ -1,0 +1,392 @@
+# Реестр источников (Приложение Б ТЗ). tier: 1 — whitelist префильтра (3.3.2).
+# Новые источники добавляются сюда без правок кода (ТЗ 6.5).
+sources:
+  - name: arxiv-cs-cr
+    type: arxiv
+    tier: 1
+    poll_interval_minutes: 720
+    enabled: true
+
+  - name: hacker-news
+    type: hn
+    tier: 1
+    poll_interval_minutes: 360
+    enabled: true
+    meta:
+      queries: ["security", "vulnerability", "exploit", "0day", "zero-day", "malware",
+                "botnet", "ransomware", "CVE-", "backdoor", "data breach",
+                "critical vulnerability", "supply chain attack", "prompt injection",
+                "citrix", "moveit", "ivanti", "goanywhere", "papercut", "fortinet",
+                "palo alto", "sonar", "fortra", "jetbrains", "atlassian", "vmware",
+                "solarwinds", "ivanti", "confluence", "sharepoint", "exchange"]
+      incremental_window_days: 7
+
+  - name: seclists-fulldisclosure
+    type: seclists
+    tier: 1
+    url: https://seclists.org/fulldisclosure/
+    poll_interval_minutes: 1440
+    enabled: true
+    meta:
+      list: fulldisclosure
+
+  - name: seclists-oss-security
+    type: seclists
+    tier: 1
+    url: https://seclists.org/oss-sec/
+    poll_interval_minutes: 1440
+    enabled: true
+    meta:
+      list: oss-sec
+      granularity: quarter
+
+  - name: project-zero
+    type: rss
+    tier: 1
+    url: https://googleprojectzero.blogspot.com/feeds/posts/default
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: portswigger-research
+    type: rss
+    tier: 1
+    url: https://portswigger.net/research/rss
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: trailofbits
+    type: rss
+    tier: 1
+    url: https://blog.trailofbits.com/feed/
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: dfir-report
+    type: rss
+    tier: 1
+    url: https://thedfirreport.com/feed/
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: simonwillison
+    type: rss
+    tier: 1
+    url: https://simonwillison.net/atom/everything/
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: tldrsec
+    type: rss
+    tier: 1
+    url: https://tldrsec.com/feed.xml      # beehiiv: стандартный /feed/ отдаёт HTML-сайт
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: cisa-advisories
+    type: rss
+    tier: 1
+    url: https://www.cisa.gov/cybersecurity-advisories/all.xml
+    mirror: https://news.google.com/rss/search?q=site:cisa.gov+advisory&hl=en-US&gl=US&ceid=US:en
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: reddit-netsec
+    type: rss
+    tier: 1
+    url: https://www.reddit.com/r/netsec/.rss
+    poll_interval_minutes: 60
+    enabled: true
+    meta:
+      user_agent: "zophiel-reader/0.1 (personal research aggregator; RSS fetch)"
+
+  - name: watchtowr
+    type: rss
+    tier: 2
+    url: https://watchtowr.com/feed/
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: assetnote
+    type: rss
+    tier: 2
+    url: https://assetnote.io/feed.xml
+    poll_interval_minutes: 360
+    enabled: false       # редиректит на slcyber.io (Webflow, фида нет) — ждёт HTML-diff fallback (ТЗ 3.1.1)
+
+  - name: specterops
+    type: rss
+    tier: 2
+    url: https://specterops.io/feed/
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: wiz-research
+    type: rss
+    tier: 2
+    url: https://www.wiz.io/blog/rss.xml
+    poll_interval_minutes: 360
+    enabled: true
+
+  # --- секундный контур (fast): появление PoC/эксплойтов/шаблонов в публичном доступе ---
+  # Atom-ленты коммитов GitHub: тот же поток, который мониторят автоматизированные
+  # злоумышленники. Опрос каждые 60с с ETag (почти бесплатен по трафику).
+  - name: nuclei-templates-feed
+    type: atom
+    tier: 1
+    url: https://github.com/projectdiscovery/nuclei-templates/commits/main.atom
+    poll_interval_minutes: 1
+    enabled: true
+
+  - name: poc-in-github-feed
+    type: atom
+    tier: 1
+    url: https://github.com/nomi-sec/PoC-in-GitHub/commits/master.atom
+    poll_interval_minutes: 1
+    enabled: true
+
+  - name: exploitdb-feed
+    type: atom
+    tier: 1
+    url: https://github.com/offensive-security/exploitdb/commits/master.atom
+    poll_interval_minutes: 1
+    enabled: true
+
+  - name: gh-advisory-feed
+    type: atom
+    tier: 1
+    url: https://github.com/github/advisory-database/commits/main.atom
+    poll_interval_minutes: 1
+    enabled: true
+
+  # --- соц-контур исследователей: Mastodon (X закрыл бесплатный API, Bluesky поиск 403;
+  #     mastodon.social — живое сообщество, публичные RSS по тегам) ---
+  - name: masto-cve
+    type: rss
+    tier: 2
+    url: https://mastodon.social/tags/cve.rss
+    poll_interval_minutes: 60
+    enabled: true
+  - name: masto-infosec
+    type: rss
+    tier: 2
+    url: https://mastodon.social/tags/infosec.rss
+    poll_interval_minutes: 60
+    enabled: true
+  - name: masto-zeroday
+    type: rss
+    tier: 2
+    url: https://mastodon.social/tags/zeroDAY.rss
+    poll_interval_minutes: 60
+    enabled: true
+  - name: masto-bugbounty
+    type: rss
+    tier: 2
+    url: https://mastodon.social/tags/bugbounty.rss
+    poll_interval_minutes: 60
+    enabled: true
+  - name: masto-exploit
+    type: rss
+    tier: 2
+    url: https://mastodon.social/tags/exploit.rss
+    poll_interval_minutes: 120
+    enabled: true
+  - name: masto-ransomware
+    type: rss
+    tier: 2
+    url: https://mastodon.social/tags/ransomware.rss
+    poll_interval_minutes: 120
+    enabled: true
+  - name: masto-appsec
+    type: rss
+    tier: 2
+    url: https://mastodon.social/tags/appsec.rss
+    poll_interval_minutes: 120
+    enabled: true
+  - name: masto-threatintel
+    type: rss
+    tier: 2
+    url: https://mastodon.social/tags/threatintel.rss
+    poll_interval_minutes: 120
+    enabled: true
+
+  # --- расширение v3.1: исследовательские блоги (tier 1) ---
+  - name: zdi-blog
+    type: rss
+    tier: 1
+    url: https://www.zerodayinitiative.com/blog/rss.xml
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: krebs
+    type: rss
+    tier: 1
+    url: https://krebsonsecurity.com/feed/
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: schneier
+    type: rss
+    tier: 1
+    url: https://www.schneier.com/feed/atom/
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: talos-blog
+    type: rss
+    tier: 1
+    url: https://blog.talosintelligence.com/rss/
+    mirror: https://news.google.com/rss/search?q=site:blog.talosintelligence.com&hl=en-US&gl=US&ceid=US:en
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: mandiant
+    type: rss
+    tier: 1
+    url: https://www.mandiant.com/resources/blog/rss.xml
+    poll_interval_minutes: 360
+    enabled: false      # сайт JS-рендерится, классического фида нет — кандидат на HTML-diff (ТЗ 3.1.1)
+
+  - name: unit42
+    type: rss
+    tier: 1
+    url: https://unit42.paloaltonetworks.com/feed/
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: sentinelone-labs
+    type: rss
+    tier: 1
+    url: https://www.sentinelone.com/labs/feed/
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: checkpoint-research
+    type: rss
+    tier: 1
+    url: https://research.checkpoint.com/feed/
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: welivesecurity
+    type: rss
+    tier: 1
+    url: https://www.welivesecurity.com/feed/
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: securelist
+    type: rss
+    tier: 1
+    url: https://securelist.com/feed/
+    poll_interval_minutes: 360
+    enabled: true
+
+  # --- новости/вендоры (tier 2: фильтруются словарём) ---
+  - name: google-security-blog
+    type: rss
+    tier: 2
+    url: https://feeds.feedburner.com/GoogleOnlineSecurityBlog
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: microsoft-security
+    type: rss
+    tier: 2
+    url: https://www.microsoft.com/security/blog/feed/
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: bleepingcomputer
+    type: rss
+    tier: 2
+    url: https://www.bleepingcomputer.com/feed/
+    poll_interval_minutes: 120
+    enabled: true
+
+  - name: packetstorm-files
+    type: rss
+    tier: 1
+    url: https://packetstormsecurity.com/files/feed/
+    poll_interval_minutes: 180
+    enabled: false  # бот-стена: отдаёт HTML вместо RSS
+
+  - name: packetstorm-mailinglists
+    type: rss
+    tier: 1
+    url: https://packetstormsecurity.com/mailinglists/feed/
+    poll_interval_minutes: 180
+    enabled: false  # бот-стена
+
+  - name: unit42-blog
+    type: rss
+    tier: 1
+    url: https://unit42.paloaltonetworks.com/feed/
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: therecord
+    type: rss
+    tier: 2
+    url: https://therecord.media/feed
+    poll_interval_minutes: 180
+    enabled: true
+
+  - name: cluley
+    type: rss
+    tier: 2
+    url: https://grahamcluley.com/feed/
+    poll_interval_minutes: 360
+    enabled: true
+
+
+  - name: thehackernews
+    type: rss
+    tier: 2
+    url: https://feeds.feedburner.com/TheHackersNews
+    poll_interval_minutes: 120
+    enabled: true
+
+  - name: darkreading
+    type: rss
+    tier: 2
+    url: https://www.darkreading.com/rss.xml
+    mirror: https://news.google.com/rss/search?q=site:darkreading.com&hl=en-US&gl=US&ceid=US:en
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: securityweek
+    type: rss
+    tier: 2
+    url: https://www.securityweek.com/feed/
+    mirror: https://news.google.com/rss/search?q=site:securityweek.com&hl=en-US&gl=US&ceid=US:en
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: sans-isc
+    type: rss
+    tier: 2
+    url: https://isc.sans.edu/rssfeed.xml
+    mirror: https://news.google.com/rss/search?q=site:isc.sans.edu/diary&hl=en-US&gl=US&ceid=US:en
+    poll_interval_minutes: 360
+    enabled: true
+
+  - name: reddit-blueteamsec
+    type: rss
+    tier: 2
+    url: https://www.reddit.com/r/blueteamsec/.rss
+    poll_interval_minutes: 360   # Reddit отдаёт 429 при 120м — снизили частоту
+    enabled: true
+    meta:
+      user_agent: "zophiel-reader/0.1 (personal research aggregator; RSS fetch)"
+
+# Телеметрия ветки B — этап 4. URL зафиксированы заранее, фетчеры подключаются отдельно.
+telemetry:
+  - name: cisa-kev
+    type: kev
+    url: https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json
+  - name: epss-scores
+    type: epss
+    url: https://epss.empire.us/api/v1/scores.csv.gz   # суточный снапшот FIRST (проверить при реализации)
+  - name: threatfox
+    type: threatfox
+    url: https://threatfox.abuse.ch/export/json/recent/
