@@ -1,5 +1,11 @@
 # Zophiel — личная пассивная система раннего обнаружения угроз
 
+## Сводка публикаций об угрозах
+
+Одно сообщение об уязвимости часто появляется сразу в нескольких лентах. Я собрал на Python сервис, который читает открытые источники, объединяет повторы и сохраняет в SQLite связь публикации с её источниками. Утренняя сводка показывает новые оповещения и ошибки сбора. Для отправки уведомлений предусмотрена интеграция с Telegram.
+
+[Тест объединения публикаций из двух источников](https://github.com/hikikomori2558/zophiel/blob/207211ffc5b31bb4092237872a947fd67d91767c/tests/test_dedup.py#L41) · [Формирование утренней сводки](https://github.com/hikikomori2558/zophiel/blob/207211ffc5b31bb4092237872a947fd67d91767c/scripts/morning_digest.py#L50)
+
 > **EN TL;DR.** A personal, zero-budget, passive threat-intelligence system: ~90 public
 > sources (RSS, arXiv, HN, SecLists, NVD, GHSA, EPSS, KEV, ThreatFox, Reddit, Twitter/X via
 > nitter) are continuously collected into a 228K-item corpus; micro-MLPs classify threats
